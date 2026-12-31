@@ -1,5 +1,5 @@
 import CustomAddExpense from '@/src/components/CustomAddExpense';
-import { addExpense } from '@/src/db/expenses';
+import { addExpense, type Expense } from '@/src/db/expenses';
 import { globalEventEmitter } from '@/src/utils/EventEmitter';
 import { useRouter } from 'expo-router';
 import React from 'react';
@@ -15,7 +15,7 @@ export default function AddExpenseScreen() {
         }
     };
 
-    const handleSubmit = async (expense: any) => {
+    const handleSubmit = async (expense: Expense) => {
         await addExpense(expense);
         globalEventEmitter.emit('expenseAdded');
         handleClose();

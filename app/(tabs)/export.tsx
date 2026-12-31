@@ -1,9 +1,9 @@
 import { useColorSchemeMode } from '@/hooks/useColorScheme';
-import { deleteAllExpenses, getAllExpenses, initDB } from '@/src/db/expenses';
+import { deleteAllExpenses, listExpenses } from '@/src/db/expenses';
 import { exportExpensesToCSV } from '@/src/utils/exportToCSV';
 import { useRouter } from 'expo-router';
 import * as React from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { Appbar, Button, RadioButton, Text } from 'react-native-paper';
 
 export default function MiscScreen() {
@@ -13,20 +13,15 @@ export default function MiscScreen() {
     const [message, setMessage] = React.useState('');
     const { mode, setMode } = useColorSchemeMode();
 
-    React.useEffect(() => {
-        initDB();
-    }, []);
 
     const handleExport = async () => {
         setExporting(true);
         setMessage('');
         try {
-            getAllExpenses(async (expenses) => {
-                await exportExpensesToCSV(expenses);
-                setMessage('Exported successfully!');
-                setExporting(false);
-            });
-        } catch (e) {
+            await exportExpensesToCSV(await listExpenses());
+            setMessage('Export ready.');
+            setExporting(false);
+        } catch {
             setMessage('Export failed.');
             setExporting(false);
         }
@@ -38,7 +33,7 @@ export default function MiscScreen() {
         try {
             await deleteAllExpenses();
             setMessage('All expenses deleted!');
-        } catch (e) {
+        } catch {
             setMessage('Reset failed.');
         }
         setResetting(false);
@@ -53,7 +48,7 @@ export default function MiscScreen() {
             <Button mode="contained" onPress={handleExport} loading={exporting} disabled={exporting} style={{ marginBottom: 16 }}>
                 Export to CSV
             </Button>
-            <Button mode="contained" onPress={handleReset} loading={resetting} disabled={resetting} style={{ marginBottom: 16 }}>
+            <Button mode="contained" onPress={() => Alert.alert('Delete all transactions?', 'Export a backup first. This permanently removes all local records.', [{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:handleReset}])} loading={resetting} disabled={resetting} style={{ marginBottom: 16 }}>
                 Reset All Balance
             </Button>
             <Text style={{ marginBottom: 8, marginTop: 16 }}>Theme</Text>

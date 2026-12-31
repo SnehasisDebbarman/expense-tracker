@@ -20,11 +20,11 @@ export default function TabLayout() {
           ios: {
             // Use a transparent background on iOS to show the blur effect
             position: 'absolute',
-            backgroundColor: "black",
+            backgroundColor: Colors[colorScheme].background,
             opacity: 1,
           },
           default: {
-            backgroundColor: "black",
+            backgroundColor: Colors[colorScheme].background,
             opacity: 1,
           },
         }),
@@ -34,13 +34,6 @@ export default function TabLayout() {
         options={{
           title: 'Dashboard',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="add-expense"
-        options={{
-          title: 'Add Expense',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="plus.circle.fill" color={color} />,
         }}
       />
       <Tabs.Screen

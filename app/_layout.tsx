@@ -1,47 +1,39 @@
-import { ThemeProvider } from '@react-navigation/native';
+import { ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router/react-navigation';
 import { useFonts } from 'expo-font';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as React from 'react';
-import { FAB, Provider as PaperProvider } from 'react-native-paper';
+import { MD3LightTheme, Provider as PaperProvider } from 'react-native-paper';
 import 'react-native-reanimated';
 
 import { ColorSchemeProvider, useColorScheme } from '@/hooks/useColorScheme';
-import { Colors, HackerTheme } from '../constants/Colors';
+import { HackerTheme } from '../constants/Colors';
 
 function AppContent() {
   const [loaded] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
-  const router = useRouter();
+
+  const colorScheme = useColorScheme();
 
   if (!loaded) {
     // Async font loading only occurs in development.
     return null;
   }
 
-  const colorScheme = useColorScheme();
-  const theme = colorScheme === 'dark' ? HackerTheme : { ...HackerTheme, dark: false, colors: { ...Colors.light, ...HackerTheme.colors } };
+  const theme = colorScheme === 'dark' ? HackerTheme : { ...MD3LightTheme, colors: { ...MD3LightTheme.colors, primary: '#176A44' } };
 
-  const handleAddExpense = () => {
-    router.push('/add-expense');
-  };
-
+  const navTheme = { ...(colorScheme === 'dark' ? DarkTheme : DefaultTheme), colors: {primary:theme.colors.primary, background:theme.colors.background, card:theme.colors.surface, text:theme.colors.onSurface, border:theme.colors.outline, notification:theme.colors.error} };
   return (
     <PaperProvider theme={theme}>
-      <ThemeProvider value={theme}>
+      <ThemeProvider value={navTheme}>
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="(modals)/add-expense" options={{title:"Add transaction",presentation:"modal"}} />
+          <Stack.Screen name="(modals)/edit-expense" options={{title:"Edit transaction",presentation:"modal"}} />
           <Stack.Screen name="+not-found" />
         </Stack>
         <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-        <FAB
-          icon="plus"
-          style={{ position: 'absolute', right: 24, bottom: 90, zIndex: 1000, backgroundColor: '#181818', borderColor: '#39ff14', borderWidth: 2 }}
-          onPress={handleAddExpense}
-          label="Add"
-          color="#39ff14"
-        />
       </ThemeProvider>
     </PaperProvider>
   );

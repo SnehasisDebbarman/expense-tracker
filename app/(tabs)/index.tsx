@@ -1,12 +1,13 @@
-import { Expense, getAllExpenses, initDB } from '@/src/db/expenses';
+import { Expense, listExpenses } from '@/src/db/expenses';
+import { categoryTotals as calculateCategoryTotals, localDate, monthRecords, parseDate, total } from '@/src/utils/finance';
 import { globalEventEmitter } from '@/src/utils/EventEmitter';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as React from 'react';
-import { Dimensions, FlatList, ScrollView, TouchableOpacity, View } from 'react-native';
+import { FlatList, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { BarChart } from 'react-native-chart-kit';
 import type { MD3Theme as Theme } from 'react-native-paper';
-import { Appbar, Button, Card, Menu, Text, ToggleButton, useTheme } from 'react-native-paper';
+import { Appbar, Button, Card, FAB, Menu, Text, ToggleButton, useTheme } from 'react-native-paper';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -14,6 +15,9 @@ export default function DashboardScreen() {
   const [loading, setLoading] = React.useState(true);
   const [mode, setMode] = React.useState<'expenses' | 'income'>('expenses');
   const [monthMenuVisible, setMonthMenuVisible] = React.useState(false);
+  const [selectedYear, setSelectedYear] = React.useState(new Date().getFullYear());
+  const [error, setError] = React.useState('');
+  const { width } = useWindowDimensions();
   const [selectedMonth, setSelectedMonth] = React.useState(new Date().getMonth());
   const months = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -22,15 +26,10 @@ export default function DashboardScreen() {
   const theme = useTheme();
 
   const loadExpenses = React.useCallback(() => {
-    setLoading(true);
-    getAllExpenses(data => {
-      setExpenses(data);
-      setLoading(false);
-    });
+    listExpenses().then(data => { setExpenses(data); setError(''); }).catch(() => setError('Could not load your transactions.')).finally(() => setLoading(false));
   }, []);
 
   React.useEffect(() => {
-    initDB();
     loadExpenses();
     globalEventEmitter.on('expenseAdded', loadExpenses);
     return () => {
@@ -44,34 +43,16 @@ export default function DashboardScreen() {
     }, [loadExpenses])
   );
 
-  // Filter expenses by selected month
-  const filteredExpenses = React.useMemo(() => {
-    return expenses.filter(exp => {
-      const expDate = new Date(exp.date);
-      return expDate.getMonth() === selectedMonth;
-    });
-  }, [expenses, selectedMonth]);
-
-  // Calculate totals
-  const totalBalance = filteredExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+  const filteredExpenses = React.useMemo(() => monthRecords(expenses, selectedYear, selectedMonth, mode === 'income' ? 'income' : 'expense'), [expenses, selectedMonth, selectedYear, mode]);
+  const totalBalance = total(filteredExpenses);
   const today = new Date();
-  const dayTotal = filteredExpenses.filter(exp => new Date(exp.date).toDateString() === today.toDateString()).reduce((sum, exp) => sum + exp.amount, 0);
+  const dayKey = localDate(today);
   const weekStart = new Date(today);
   weekStart.setDate(today.getDate() - today.getDay());
-  const weekTotal = filteredExpenses.filter(exp => {
-    const d = new Date(exp.date);
-    return d >= weekStart && d <= today;
-  }).reduce((sum, exp) => sum + exp.amount, 0);
-
-  // Calculate totals per category for the chart
-  const categoryTotals = React.useMemo(() => {
-    const totals: { [category: string]: number } = {};
-    expenses.forEach(exp => {
-      if (!totals[exp.category]) totals[exp.category] = 0;
-      totals[exp.category] += exp.amount;
-    });
-    return totals;
-  }, [expenses]);
+  const weekKey = localDate(weekStart);
+  const dayTotal = total(filteredExpenses.filter(exp => exp.date === dayKey));
+  const weekTotal = total(filteredExpenses.filter(exp => exp.date >= weekKey && exp.date <= dayKey));
+  const categoryTotals = React.useMemo(() => calculateCategoryTotals(filteredExpenses), [filteredExpenses]);
 
   const chartData = {
     labels: Object.keys(categoryTotals),
@@ -94,7 +75,7 @@ export default function DashboardScreen() {
 
   function ExpenseCard({ item, theme }: { item: Expense; theme: Theme }) {
     const isNegative = item.amount < 0;
-    const formattedDate = new Date(item.date).toLocaleDateString('en-GB', {
+    const formattedDate = parseDate(item.date).toLocaleDateString('en-GB', {
       day: '2-digit', month: 'short', year: 'numeric'
     });
     const iconName = (item.category && categoryIcons[item.category as keyof typeof categoryIcons]) || 'wallet';
@@ -165,14 +146,16 @@ export default function DashboardScreen() {
         <Menu
           visible={monthMenuVisible}
           onDismiss={() => setMonthMenuVisible(false)}
-          anchor={<Button onPress={() => setMonthMenuVisible(true)} labelStyle={{ color: theme.colors.primary }}>{months[selectedMonth]}</Button>}
+          anchor={<Button onPress={() => setMonthMenuVisible(true)} labelStyle={{ color: theme.colors.primary }}>{months[selectedMonth]} {selectedYear}</Button>}
         >
+          <Menu.Item title={`Previous year (${selectedYear - 1})`} onPress={() => setSelectedYear(y => y - 1)} />
+          <Menu.Item title={`Next year (${selectedYear + 1})`} onPress={() => setSelectedYear(y => y + 1)} />
           {months.map((m, i) => (
             <Menu.Item key={m} onPress={() => { setSelectedMonth(i); setMonthMenuVisible(false); }} title={m} titleStyle={{ color: theme.colors.onSurface }} />
           ))}
         </Menu>
         <ToggleButton.Row
-          onValueChange={v => setMode(v as 'expenses' | 'income')}
+          onValueChange={v => { if (v === 'expenses' || v === 'income') setMode(v); }}
           value={mode}
         >
           <ToggleButton icon="trending-down" value="expenses" style={{ backgroundColor: mode === 'expenses' ? theme.colors.primary : theme.colors.surface }} iconColor={mode === 'expenses' ? theme.colors.background : theme.colors.onSurface} />
@@ -180,34 +163,39 @@ export default function DashboardScreen() {
         </ToggleButton.Row>
       </Appbar.Header>
       <View style={{ alignItems: 'center', marginTop: 12, marginBottom: 8 }}>
-        <Text style={{ fontSize: 28, fontWeight: 'bold', color: theme.colors.onSurface }}>₹{totalBalance.toLocaleString()}</Text>
-        <Text style={{ color: theme.colors.outline, fontSize: 14 }}>Total Balance</Text>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: theme.colors.onSurface }}>₹{totalBalance.toLocaleString("en-IN")}</Text>
+        <Text style={{ color: theme.colors.outline, fontSize: 14 }}>{mode === 'income' ? 'Monthly income' : 'Monthly expenses'}</Text>
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginBottom: 12 }}>
         <Card style={{ flex: 1, margin: 4, borderRadius: 16, backgroundColor: theme.colors.surface, elevation: 1 }}>
           <Card.Content style={{ alignItems: 'center' }}>
             <Text style={{ fontWeight: 'bold', fontSize: 16, color: theme.colors.onSurface }}>Day</Text>
-            <Text style={{ fontSize: 18, color: theme.colors.primary }}>₹{dayTotal.toLocaleString()}</Text>
+            <Text style={{ fontSize: 18, color: theme.colors.primary }}>₹{dayTotal.toLocaleString("en-IN")}</Text>
           </Card.Content>
         </Card>
         <Card style={{ flex: 1, margin: 4, borderRadius: 16, backgroundColor: theme.colors.surface, elevation: 1 }}>
           <Card.Content style={{ alignItems: 'center' }}>
             <Text style={{ fontWeight: 'bold', fontSize: 16, color: theme.colors.onSurface }}>Week</Text>
-            <Text style={{ fontSize: 18, color: '#34C759' }}>₹{weekTotal.toLocaleString()}</Text>
+            <Text style={{ fontSize: 18, color: '#34C759' }}>₹{weekTotal.toLocaleString("en-IN")}</Text>
           </Card.Content>
         </Card>
         <Card style={{ flex: 1, margin: 4, borderRadius: 16, backgroundColor: theme.colors.surface, elevation: 1 }}>
           <Card.Content style={{ alignItems: 'center' }}>
             <Text style={{ fontWeight: 'bold', fontSize: 16, color: theme.colors.onSurface }}>Month</Text>
-            <Text style={{ fontSize: 18, color: '#FF9500' }}>₹{totalBalance.toLocaleString()}</Text>
+            <Text style={{ fontSize: 18, color: '#FF9500' }}>₹{totalBalance.toLocaleString("en-IN")}</Text>
           </Card.Content>
         </Card>
       </View>
-      <ScrollView style={{ backgroundColor: theme.colors.background }}>
-        {expenses.length > 0 && chartData.labels.length > 0 && (
+      <FlatList
+        data={filteredExpenses}
+        keyExtractor={item => String(item.id)}
+        contentContainerStyle={{paddingBottom:100}}
+        refreshing={loading}
+        onRefresh={() => {setLoading(true); loadExpenses();}}
+        ListHeaderComponent={<>{error ? <Text style={{margin:16,color:theme.colors.error}}>{error}</Text> : null}{chartData.labels.length > 0 && (
           <BarChart
             data={chartData}
-            width={Dimensions.get('window').width - 32}
+            width={Math.max(240, width - 32)}
             height={220}
             yAxisLabel="₹"
             yAxisSuffix=""
@@ -225,21 +213,11 @@ export default function DashboardScreen() {
             style={{ marginVertical: 8, borderRadius: 16, alignSelf: 'center', backgroundColor: theme.colors.surface }}
           />
         )}
-        {expenses.length === 0 && !loading ? (
-          <Text style={{ margin: 16, color: theme.colors.onSurface }}>No expenses yet.</Text>
-        ) : (
-          <FlatList
-            data={expenses}
-            keyExtractor={item => item.id?.toString() || Math.random().toString()}
-            renderItem={({ item }) => (
-              <TouchableOpacity onPress={() => router.push(`/edit-expense?id=${item.id}`)}>
-                <ExpenseCard item={item} theme={theme} />
-              </TouchableOpacity>
-            )}
-            style={{ backgroundColor: theme.colors.background }}
-          />
-        )}
-      </ScrollView>
+        </>}
+        ListEmptyComponent={!loading ? <Text style={{margin:16,color:theme.colors.onSurface}}>No {mode} this month.</Text> : null}
+        renderItem={({item}) => <TouchableOpacity onPress={() => router.push(`/edit-expense?id=${item.id}`)}><ExpenseCard item={item} theme={theme} /></TouchableOpacity>}
+      />
+      <FAB icon="plus" label="Add" onPress={() => router.push("/add-expense")} style={{position:"absolute", bottom:16,right:16}} />
     </View>
   );
 }

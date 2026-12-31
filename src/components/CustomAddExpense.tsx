@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Modal, Text as RNText, SafeAreaView, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { Calendar } from 'react-native-calendars';
-import { Button, IconButton, Menu, Text, useTheme } from 'react-native-paper';
-// import { } from 'react-native-safe-area-context';
+import { Button, IconButton, Menu, Text, SegmentedButtons, useTheme } from 'react-native-paper';
+import { localDate, parseDate, type RecordKind } from '../utils/finance';
 
 const categories = [
     { label: 'Shopping', icon: 'shopping' },
@@ -26,20 +26,22 @@ interface CustomAddExpenseProps {
         payment: string;
         date: string;
         notes: string;
-    }) => void;
+        kind: RecordKind;
+    }) => void | Promise<void>;
     initialValues?: Partial<{
         amount: number;
         category: string;
         payment: string;
         date: string;
         notes: string;
+        kind: RecordKind;
     }>;
 }
 
 export default function CustomAddExpense({ visible, onClose, onSubmit, initialValues }: CustomAddExpenseProps) {
     const theme = useTheme();
     const [category, setCategory] = useState<{ label: string; icon: string } | null>(
-        initialValues?.category ? categories.find(c => c.label === initialValues.category) || null : categories[0]
+        initialValues?.category ? categories.find(c => c.label === initialValues.category) || { label: initialValues.category, icon: 'wallet' } : categories[0]
     );
     const [payment, setPayment] = useState(
         initialValues?.payment ? paymentTypes.find(p => p.label === initialValues.payment) || paymentTypes[0] : paymentTypes[0]
@@ -48,20 +50,23 @@ export default function CustomAddExpense({ visible, onClose, onSubmit, initialVa
     const [paymentMenu, setPaymentMenu] = useState(false);
     const [amount, setAmount] = useState(initialValues?.amount ? String(initialValues.amount) : '');
     const [comment, setComment] = useState(initialValues?.notes || '');
-    const [date, setDate] = useState(initialValues?.date ? new Date(initialValues.date) : new Date());
+    const [date, setDate] = useState(initialValues?.date ? parseDate(initialValues.date) : new Date());
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [error, setError] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [kind, setKind] = useState<RecordKind>(initialValues?.kind ?? 'expense');
 
     const handleKeypad = (val: string) => {
         if (val === 'del') setAmount(amount.slice(0, -1));
         else if (val === '.' && amount.includes('.')) return;
         else if (val === ',' || val === '₹') return;
-        else setAmount(amount + val);
+        else if (amount.length < 12 && (!amount.includes('.') || amount.split('.')[1].length < 2)) setAmount(amount + val);
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
+        if (saving) return;
         setError('');
-        if (!amount || isNaN(Number(amount))) {
+        if (!amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
             setError('Please enter a valid amount.');
             return;
         }
@@ -69,22 +74,18 @@ export default function CustomAddExpense({ visible, onClose, onSubmit, initialVa
             setError('Please select a category.');
             return;
         }
-        onSubmit && onSubmit({
-            amount: parseFloat(amount),
-            category: category.label,
-            payment: payment.label,
-            date: date.toISOString().slice(0, 10),
-            notes: comment,
-        });
-        setAmount('');
-        setComment('');
-        setDate(new Date());
-        onClose && onClose();
+        setSaving(true);
+        try {
+            await onSubmit({ amount: Math.round(Number(amount) * 100) / 100, category: category.label, payment: payment.label, date: localDate(date), notes: comment, kind });
+        } catch {
+            setError('Unable to save. Please try again.');
+        } finally { setSaving(false); }
     };
 
     return (
         <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.colors.background }]}>
             <ScrollView contentContainerStyle={[styles.container, { backgroundColor: theme.colors.background }]}>
+                <SegmentedButtons value={kind} onValueChange={value => setKind(value as RecordKind)} buttons={[{value:'expense',label:'Expense'},{value:'income',label:'Income'}]} style={{marginBottom:16}} />
                 <View style={styles.pillsRow}>
                     <Menu
                         visible={categoryMenu}
@@ -127,8 +128,8 @@ export default function CustomAddExpense({ visible, onClose, onSubmit, initialVa
                         activeOpacity={0.8}
                     >
                         <IconButton icon="calendar" size={12} iconColor={theme.colors.primary} />
-                        <Text style={{ color: theme.colors.primary, fontFamily: 'SpaceMono-Regular', fontSize: 16 }}>
-                            {date.toISOString().slice(0, 10)}
+                        <Text style={{ color: theme.colors.primary, fontFamily: 'SpaceMono', fontSize: 16 }}>
+                            {localDate(date)}
                         </Text>
                     </TouchableOpacity>
                     <Modal
@@ -152,11 +153,11 @@ export default function CustomAddExpense({ visible, onClose, onSubmit, initialVa
                             }}>
                                 <Calendar
                                     onDayPress={day => {
-                                        setDate(new Date(day.dateString));
+                                        setDate(parseDate(day.dateString));
                                         setShowDatePicker(false);
                                     }}
                                     markedDates={{
-                                        [date.toISOString().slice(0, 10)]: { selected: true, selectedColor: theme.colors.primary }
+                                        [localDate(date)]: { selected: true, selectedColor: theme.colors.primary }
                                     }}
                                     theme={{
                                         backgroundColor: 'rgba(0,0,0,0.5)',
@@ -212,7 +213,7 @@ export default function CustomAddExpense({ visible, onClose, onSubmit, initialVa
                     </TouchableOpacity>
                 </View>
                 <View style={styles.keypadRow}>
-                    <TouchableOpacity style={[styles.keypadBtn, { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary, borderWidth: 2, width: 72 * 3 }]} onPress={handleSubmit}>
+                    <TouchableOpacity style={[styles.keypadBtn, { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary, borderWidth: 2, width: 72 * 3 }]} onPress={handleSubmit} disabled={saving} accessibilityLabel="Save transaction">
                         <IconButton icon="check" size={20} style={{ margin: 0 }} iconColor={theme.colors.background} />
                     </TouchableOpacity>
                 </View>
@@ -238,9 +239,9 @@ const styles = StyleSheet.create({
         backgroundColor: '#fff',
     },
     container: {
-        flex: 1,
+        flexGrow: 1,
         backgroundColor: '#fff',
-        padding: 24,
+        padding: 16,
         justifyContent: 'flex-start',
         alignItems: 'center',
         paddingBottom: 100,
@@ -251,6 +252,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: 24,
         gap: 5,
+        flexWrap: 'wrap',
     },
     pill: {
         flexDirection: 'row',

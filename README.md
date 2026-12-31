@@ -1,50 +1,26 @@
-# Welcome to your Expo app 👋
+# Expense Tracker — revival (1.1.0)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Offline personal spending and income tracker for Android, using React Native, Expo and SQLite. Original Android app ID: `com.snehasis.debbarman.expensetracker`.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Development
 
 ```bash
-npm run reset-project
+npm ci
+npm test
+npm run typecheck
+npm run lint
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+The dashboard filters by month, year and transaction type, and summarizes categories. Add/edit transactions, record payment method, delete individual entries with confirmation, or export a CSV. All financial records are stored locally. Releasing a new Android build preserves the historical package identity; older `db.db` records are imported into `expenses.db` with a durable per-record migration marker. Neither database is dropped on startup. Legacy dates/amounts that cannot be interpreted remain in the original database.
 
-## Learn more
+## Release checklist (not yet published)
 
-To learn more about developing your project with Expo, look at the following resources:
+- SDK 56 targets Android API 36; generate native code and confirm the manifest and 16KB native-library alignment on a built AAB. Run an actual Android upgrade test from the old APK with representative legacy records before rollout.
+- Confirm access to the **original** Google Play Console app, including current versionCode and signing/upload key. Verify the proposed versionCode exceeds the latest artifact. Do not create a second listing if the original is recoverable.
+- Confirm the original EAS project is accessible, and use trusted credentials only. The old tracked Play service-account key has been removed from this source tree. The account owner must revoke that exposed key in Google Cloud; repository history still contains it. Never use or re-add it.
+- Review the privacy policy draft, validate manifest and SDK data behavior, then publish the final policy and submit accurate Data safety and financial-feature declarations.
+- Run `eas build --platform android --profile preview` to test an APK; then `eas build --platform android --profile production` to create a signed AAB using the original upload key. Do not submit with a different key unless Play Console has approved an upload-key reset.
+- Start with internal testing. Confirm add/edit/delete, month/year filters, income vs expense, migration, CSV sharing, and cold-start without network. Only then submit for review.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+No banking APIs, ads, analytics or automatic data upload are implemented. CSV export is user-initiated.
