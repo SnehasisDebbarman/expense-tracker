@@ -106,8 +106,18 @@ jobs:
               try:
                   return find(value, exact, timeout=5)
               except AssertionError:
-                  shell("input", "swipe", "500", "1800", "500", "850", "400")
-                  return find(value, exact, timeout=20)
+                  # Result cards can be below the fold; modal close controls can be above it.
+                  # Search in both directions instead of only swiping toward the bottom.
+                  movements = [(1800,650),(1800,650),(650,1900),(650,1900),(650,1900)]
+                  if "Close" in value or "Turn off automatic detection" in value:
+                      movements = [(650,1900),(650,1900),(1800,650),(1800,650)]
+                  for start,end in movements:
+                      shell("input","swipe","500",str(start),"500",str(end),"350")
+                      try:
+                          return find(value,exact,timeout=4)
+                      except AssertionError:
+                          continue
+                  return find(value,exact,timeout=20)
 
           def tap(value, exact=True):
               x1, y1, x2, y2 = scroll_find(value, exact)
@@ -222,13 +232,13 @@ jobs:
               shell("input", "swipe", "500", "650", "500", "1900", "300")
               tap("Smart scan")
               tap("Automatic SMS")
-              find("No pending alerts")
+              scroll_find("No pending alerts")
               capture("11-automatic-sms-off")
               assert "OK" in adb("emu","sms","send","567890","INR 111.00 debited to Zomato via UPI")
               time.sleep(2)
               tap("Enable automatic detection")
               tap("Allow",exact=True)
-              find("Automatic detection enabled",exact=False)
+              scroll_find("Automatic detection enabled",exact=False)
               capture("12-automatic-sms-enabled")
               # Send real emulated incoming SMS while the app is backgrounded.
               shell("input","keyevent","3")
@@ -259,7 +269,7 @@ jobs:
               shell("input","swipe","500","650","500","1900","300")
               tap("Turn off automatic detection")
               tap("Turn off")
-              find("Automatic detection off",exact=False)
+              scroll_find("Automatic detection off",exact=False)
               assert "OK" in adb("emu","sms","send","567890","INR 222.00 debited to Amazon via UPI")
               time.sleep(5)
               scroll_find("No pending alerts")
