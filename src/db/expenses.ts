@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
-import { parseLegacyDate, type RecordKind } from '../utils/finance.ts';
+import { parseLegacyDate, localDate, type RecordKind } from '../utils/finance.ts';
+import { MAX_PAISE, validDate, nextMonthlyDue, type SavingsGoal, type RecurringBill } from '../utils/planning.ts';
 
 export type Expense = { id?: number; date: string; category: string; amount: number; notes: string; payment?: string; kind?: RecordKind };
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -7,7 +8,9 @@ async function initialize() {
   const db = await SQLite.openDatabaseAsync('expenses.db');
   await db.execAsync(`CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, category TEXT, amount REAL, notes TEXT, payment TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'expense', sms_source_id TEXT);
     CREATE TABLE IF NOT EXISTS legacy_import (legacy_id INTEGER PRIMARY KEY);
-    CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS savings_goals (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,targetPaise INTEGER NOT NULL,savedPaise INTEGER NOT NULL,dueDate TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS recurring_bills (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,amountPaise INTEGER NOT NULL,nextDue TEXT NOT NULL,anchorDay INTEGER NOT NULL,lastPaid TEXT);`);
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(expenses)');
   if (!columns.some(c => c.name === 'payment')) await db.execAsync("ALTER TABLE expenses ADD COLUMN payment TEXT NOT NULL DEFAULT ''");
   if (!columns.some(c => c.name === 'kind')) await db.execAsync("ALTER TABLE expenses ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'");
@@ -77,3 +80,37 @@ export async function setMonthlyBudget(amount:number) {
   if(!Number.isFinite(amount)||amount<0||amount>999999999.99)throw new Error('Invalid budget');
   await (await getDB()).runAsync("INSERT INTO app_settings(key,value) VALUES ('monthly_budget',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(Math.round(amount*100)/100)]);
 }
+
+function requireName(name:string):string {
+  const value=name.trim();if(!value||value.length>80)throw new Error('Enter a name');return value;
+}
+function requirePaise(n:number,zero=false){if(!Number.isSafeInteger(n)||n>MAX_PAISE||n<(zero?0:1))throw new Error('Invalid amount');}
+function requireDate(s:string){if(!validDate(s))throw new Error('Invalid date');}
+export async function listGoals(){return (await getDB()).getAllAsync<SavingsGoal>('SELECT * FROM savings_goals ORDER BY dueDate ASC,id DESC');}
+export async function listBills(){return (await getDB()).getAllAsync<RecurringBill>('SELECT * FROM recurring_bills ORDER BY nextDue ASC,id DESC');}
+export async function saveGoal(goal:Omit<SavingsGoal,'id'>&{id?:number}){
+  const name=requireName(goal.name);requirePaise(goal.targetPaise);requirePaise(goal.savedPaise,true);requireDate(goal.dueDate);
+  const db=await getDB();
+  if(goal.id!==undefined){const r=await db.runAsync('UPDATE savings_goals SET name=?,targetPaise=?,savedPaise=?,dueDate=? WHERE id=?',[name,goal.targetPaise,goal.savedPaise,goal.dueDate,goal.id]);if(!r.changes)throw new Error('Goal no longer exists');}
+  else await db.runAsync('INSERT INTO savings_goals(name,targetPaise,savedPaise,dueDate) VALUES(?,?,?,?)',[name,goal.targetPaise,goal.savedPaise,goal.dueDate]);
+}
+export async function contributeGoal(id:number,amountPaise:number){
+  requirePaise(amountPaise);
+  const r=await (await getDB()).runAsync('UPDATE savings_goals SET savedPaise=savedPaise+? WHERE id=? AND savedPaise+?<=?',[amountPaise,id,amountPaise,MAX_PAISE]);
+  if(!r.changes)throw new Error('Goal not found or amount too large');
+}
+export async function deleteGoal(id:number){await(await getDB()).runAsync('DELETE FROM savings_goals WHERE id=?',[id]);}
+export async function saveBill(bill:Omit<RecurringBill,'id'|'lastPaid'>&{id?:number}){
+  const name=requireName(bill.name);requirePaise(bill.amountPaise);requireDate(bill.nextDue);
+  if(!Number.isInteger(bill.anchorDay)||bill.anchorDay<1||bill.anchorDay>31)throw new Error('Invalid monthly day');
+  const db=await getDB();
+  if(bill.id!==undefined){const r=await db.runAsync('UPDATE recurring_bills SET name=?,amountPaise=?,nextDue=?,anchorDay=? WHERE id=?',[name,bill.amountPaise,bill.nextDue,bill.anchorDay,bill.id]);if(!r.changes)throw new Error('Bill no longer exists');}
+  else await db.runAsync('INSERT INTO recurring_bills(name,amountPaise,nextDue,anchorDay) VALUES(?,?,?,?)',[name,bill.amountPaise,bill.nextDue,bill.anchorDay]);
+}
+export async function markBillPaid(bill:RecurringBill,paidOn=localDate()){
+  requireDate(paidOn);const next=nextMonthlyDue(bill.nextDue,bill.anchorDay);
+  // Compare the expected due date so double taps cannot advance two occurrences.
+  const r=await(await getDB()).runAsync('UPDATE recurring_bills SET nextDue=?,lastPaid=? WHERE id=? AND nextDue=?',[next,paidOn,bill.id,bill.nextDue]);
+  return r.changes>0;
+}
+export async function deleteBill(id:number){await(await getDB()).runAsync('DELETE FROM recurring_bills WHERE id=?',[id]);}
