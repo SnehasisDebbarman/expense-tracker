@@ -1,310 +1,84 @@
-import React, { useState } from 'react';
-import { Modal, Text as RNText, SafeAreaView, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
-import { Calendar } from 'react-native-calendars';
-import { Button, IconButton, Menu, Text, SegmentedButtons, useTheme } from 'react-native-paper';
-import { localDate, parseDate, type RecordKind } from '../utils/finance';
+import React, {useState} from 'react';
+import {Modal, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
+import {Calendar} from 'react-native-calendars';
+import {MaterialCommunityIcons as Icon} from '@expo/vector-icons';
+import {Menu, Text} from 'react-native-paper';
+import {localDate, parseDate, type RecordKind} from '../utils/finance';
+import {categoryMeta, categoryStyle, useDesign} from '@/src/ui/design';
 
-const categories = [
-    { label: 'Shopping', icon: 'shopping' },
-    { label: 'Food', icon: 'food' },
-    { label: 'Gifts', icon: 'gift' },
-    { label: 'Bills', icon: 'file-document' },
-    { label: 'Travel', icon: 'airplane' },
-    { label: 'Other', icon: 'dots-horizontal' },
-];
-const paymentTypes = [
-    { label: 'Cash', icon: 'cash' },
-    { label: 'Card', icon: 'credit-card' },
-];
+const payments = [{label:'Cash',icon:'cash'},{label:'Card',icon:'credit-card-outline'}] as const;
+interface FormValue {amount:number;category:string;payment:string;date:string;notes:string;kind:RecordKind}
+interface Props {visible:boolean;onClose:()=>void;onSubmit:(expense:FormValue)=>void|Promise<void>;initialValues?:Partial<FormValue>;onDelete?:()=>void}
 
-interface CustomAddExpenseProps {
-    visible: boolean;
-    onClose: () => void;
-    onSubmit: (expense: {
-        amount: number;
-        category: string;
-        payment: string;
-        date: string;
-        notes: string;
-        kind: RecordKind;
-    }) => void | Promise<void>;
-    initialValues?: Partial<{
-        amount: number;
-        category: string;
-        payment: string;
-        date: string;
-        notes: string;
-        kind: RecordKind;
-    }>;
+export default function CustomAddExpense({onClose,onSubmit,initialValues,onDelete}:Props) {
+  const p=useDesign();
+  const [category,setCategory]=useState(initialValues?.category??'Shopping');
+  const [payment,setPayment]=useState(initialValues?.payment??'Cash');
+  const [categoryMenu,setCategoryMenu]=useState(false),[paymentMenu,setPaymentMenu]=useState(false);
+  const [amount,setAmount]=useState(initialValues?.amount?String(initialValues.amount):'');
+  const [comment,setComment]=useState(initialValues?.notes??'');
+  const [date,setDate]=useState(initialValues?.date?parseDate(initialValues.date):new Date());
+  const [datePicker,setDatePicker]=useState(false),[error,setError]=useState(''),[saving,setSaving]=useState(false);
+  const [kind,setKind]=useState<RecordKind>(initialValues?.kind??'expense');
+  const key=(value:string)=>setAmount(old=>{
+    if(value==='del')return old.slice(0,-1);
+    if(value==='.'&&old.includes('.'))return old;
+    if(old.length>=12||(old.includes('.')&&old.split('.')[1].length>=2))return old;
+    return old+value;
+  });
+  const save=async()=>{
+    if(saving)return;setError('');
+    const value=Number(amount);
+    if(!Number.isFinite(value)||value<=0){setError('Please enter a valid amount.');return;}
+    setSaving(true);
+    try {await onSubmit({amount:Math.round(value*100)/100,category,payment,date:localDate(date),notes:comment,kind});}
+    catch{setError('Unable to save. Please try again.');}
+    finally{setSaving(false);}
+  };
+  const field=(label:string,value:string,icon:React.ComponentProps<typeof Icon>['name'],onPress:()=>void)=><Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label+': '+value} style={[s.field,{backgroundColor:p.surface,borderColor:p.line}]}><Icon name={icon} size={20} color={p.primary}/><View style={{flex:1,minWidth:0}}><Text style={{color:p.muted,fontSize:10,fontWeight:'600'}}>{label}</Text><Text numberOfLines={1} style={{color:p.ink,fontWeight:'700',fontSize:13,marginTop:2}}>{value}</Text></View><Icon name="chevron-down" size={15} color={p.muted}/></Pressable>;
+  return <SafeAreaView edges={['top','left','right','bottom']} style={{flex:1,backgroundColor:p.bg}}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+      <View style={s.header}><Pressable accessibilityLabel="Cancel" accessibilityRole="button" onPress={onClose} style={[s.circle,{backgroundColor:p.surface,borderColor:p.line}]}><Icon name="close" size={23} color={p.ink}/></Pressable><View style={{flex:1}}><Text style={{fontSize:10,fontWeight:'700',letterSpacing:1.4,color:p.muted}}>TRANSACTIONS</Text><Text style={{fontSize:23,fontWeight:'800',color:p.ink}}>{initialValues?'Edit transaction':'New transaction'}</Text></View>{onDelete?<Pressable accessibilityLabel="Delete transaction" accessibilityRole="button" style={[s.circle,{backgroundColor:p.surface,borderColor:p.line}]} onPress={onDelete}><Icon name="trash-can-outline" size={22} color={p.expense}/></Pressable>:null}</View>
+      <View style={[s.segment,{backgroundColor:p.soft}]}>
+        {(['expense','income'] as const).map(v=><Pressable accessibilityRole="button" accessibilityState={{selected:kind===v}} key={v} onPress={()=>setKind(v)} style={[s.segmentItem,kind===v&&{backgroundColor:p.surface}]}><Icon name={v==='expense'?'arrow-top-right':'arrow-bottom-left'} color={kind===v?p.primary:p.muted} size={17}/><Text style={{fontWeight:'700',color:kind===v?p.ink:p.muted}}>{v==='expense'?'Expense':'Income'}</Text></Pressable>)}
+      </View>
+      <View style={[s.amountCard,{backgroundColor:p.hero}]}><View style={s.orb}/><Text style={{color:'#D1E0D7',fontSize:11,fontWeight:'700',letterSpacing:1.3}}>ENTER AMOUNT</Text><Text numberOfLines={1} adjustsFontSizeToFit style={{color:p.heroText,fontSize:47,fontWeight:'800',letterSpacing:-2,marginTop:5}}>₹{amount||'0.00'}</Text><Text style={{color:p.accent,fontSize:11}}>INR  ·  Indian rupee</Text></View>
+      <View style={s.fields}>
+        <View style={{flex:1}}><Menu visible={categoryMenu} onDismiss={()=>setCategoryMenu(false)} anchor={field('CATEGORY',category,categoryStyle(category).icon,()=>setCategoryMenu(true))}>{Object.keys(categoryMeta).map(name=><Menu.Item key={name} title={name} leadingIcon={categoryStyle(name).icon} onPress={()=>{setCategory(name);setCategoryMenu(false);}}/>)}</Menu></View>
+        <View style={{flex:1}}><Menu visible={paymentMenu} onDismiss={()=>setPaymentMenu(false)} anchor={field('PAYMENT',payment,payments.find(x=>x.label===payment)?.icon??'wallet-outline',()=>setPaymentMenu(true))}>{payments.map(x=><Menu.Item key={x.label} title={x.label} leadingIcon={x.icon} onPress={()=>{setPayment(x.label);setPaymentMenu(false);}}/>)}</Menu></View>
+      </View>
+      {field('DATE',date.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}),'calendar-month-outline',()=>setDatePicker(true))}
+      <View style={[s.note,{backgroundColor:p.surface,borderColor:p.line}]}><Icon name="note-text-outline" size={20} color={p.muted}/><TextInput accessibilityLabel="Notes" value={comment} onChangeText={setComment} placeholder="Add a note (optional)" placeholderTextColor={p.muted} style={{flex:1,color:p.ink,fontSize:14,paddingVertical:8}}/></View>
+      <View style={s.keypad}>
+        {['1','2','3','4','5','6','7','8','9','.','0','del'].map(k=><Pressable key={k} accessibilityRole="button" accessibilityLabel={k==='del'?'Backspace':k} onPress={()=>key(k)} style={({pressed})=>[s.key,{backgroundColor:pressed?p.soft:p.surface,borderColor:p.line}]}>{k==='del'?<Icon name="backspace-outline" size={22} color={p.ink}/>:<Text style={{fontSize:23,fontWeight:'600',color:p.ink}}>{k}</Text>}</Pressable>)}
+      </View>
+      {error?<Text accessibilityRole="alert" style={{color:p.expense,fontSize:13}}>{error}</Text>:null}
+      <Pressable accessibilityRole="button" accessibilityLabel="Save transaction" disabled={saving} onPress={save} style={[s.save,{backgroundColor:p.primary,opacity:saving?0.65:1}]}><Text style={{fontSize:16,fontWeight:'800',color:p.onPrimary}}>{saving?'Saving…':'Save transaction'}</Text><Icon name="check-circle-outline" color={p.onPrimary} size={22}/></Pressable>
+      <Text style={{textAlign:'center',fontSize:11,color:p.muted}}>Stored locally on this device.</Text>
+    </ScrollView>
+    <Modal visible={datePicker} transparent animationType="fade" onRequestClose={()=>setDatePicker(false)}>
+      <View style={s.overlay}><View style={[s.calendar,{backgroundColor:p.surface}]}>
+        <View style={s.header}><Text style={{flex:1,fontSize:18,fontWeight:'800',color:p.ink}}>Choose date</Text><Pressable accessibilityRole="button" accessibilityLabel="Close calendar" onPress={()=>setDatePicker(false)}><Icon color={p.ink} name="close" size={24}/></Pressable></View>
+        <Calendar current={localDate(date)} onDayPress={day=>{setDate(parseDate(day.dateString));setDatePicker(false);}} markedDates={{[localDate(date)]:{selected:true,selectedColor:p.primary,selectedTextColor:p.onPrimary}}} theme={{calendarBackground:p.surface,dayTextColor:p.ink,monthTextColor:p.ink,arrowColor:p.primary,todayTextColor:p.primary,textSectionTitleColor:p.muted,textDisabledColor:p.muted,selectedDayBackgroundColor:p.primary,selectedDayTextColor:p.onPrimary}}/>
+      </View></View>
+    </Modal>
+  </SafeAreaView>;
 }
-
-export default function CustomAddExpense({ visible, onClose, onSubmit, initialValues }: CustomAddExpenseProps) {
-    const theme = useTheme();
-    const [category, setCategory] = useState<{ label: string; icon: string } | null>(
-        initialValues?.category ? categories.find(c => c.label === initialValues.category) || { label: initialValues.category, icon: 'wallet' } : categories[0]
-    );
-    const [payment, setPayment] = useState(
-        initialValues?.payment ? paymentTypes.find(p => p.label === initialValues.payment) || paymentTypes[0] : paymentTypes[0]
-    );
-    const [categoryMenu, setCategoryMenu] = useState(false);
-    const [paymentMenu, setPaymentMenu] = useState(false);
-    const [amount, setAmount] = useState(initialValues?.amount ? String(initialValues.amount) : '');
-    const [comment, setComment] = useState(initialValues?.notes || '');
-    const [date, setDate] = useState(initialValues?.date ? parseDate(initialValues.date) : new Date());
-    const [showDatePicker, setShowDatePicker] = useState(false);
-    const [error, setError] = useState('');
-    const [saving, setSaving] = useState(false);
-    const [kind, setKind] = useState<RecordKind>(initialValues?.kind ?? 'expense');
-
-    const handleKeypad = (val: string) => {
-        if (val === 'del') setAmount(amount.slice(0, -1));
-        else if (val === '.' && amount.includes('.')) return;
-        else if (val === ',' || val === '₹') return;
-        else if (amount.length < 12 && (!amount.includes('.') || amount.split('.')[1].length < 2)) setAmount(amount + val);
-    };
-
-    const handleSubmit = async () => {
-        if (saving) return;
-        setError('');
-        if (!amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
-            setError('Please enter a valid amount.');
-            return;
-        }
-        if (!category) {
-            setError('Please select a category.');
-            return;
-        }
-        setSaving(true);
-        try {
-            await onSubmit({ amount: Math.round(Number(amount) * 100) / 100, category: category.label, payment: payment.label, date: localDate(date), notes: comment, kind });
-        } catch {
-            setError('Unable to save. Please try again.');
-        } finally { setSaving(false); }
-    };
-
-    return (
-        <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.colors.background }]}>
-            <ScrollView contentContainerStyle={[styles.container, { backgroundColor: theme.colors.background }]}>
-                <SegmentedButtons value={kind} onValueChange={value => setKind(value as RecordKind)} buttons={[{value:'expense',label:'Expense'},{value:'income',label:'Income'}]} style={{marginBottom:16}} />
-                <View style={styles.pillsRow}>
-                    <Menu
-                        visible={categoryMenu}
-                        onDismiss={() => setCategoryMenu(false)}
-                        anchor={
-                            <TouchableOpacity style={[styles.pill, {
-                                backgroundColor: theme.colors.surface, borderWidth: 2, borderColor: theme.colors.primary, paddingRight: 15,
-                            }]} onPress={() => setCategoryMenu(true)}>
-                                <IconButton icon={category?.icon || 'help'} size={12} iconColor={theme.colors.primary} />
-                                <Text style={{ color: theme.colors.onSurface }}>{category ? category.label : 'Select Category'}</Text>
-                            </TouchableOpacity>
-                        }
-                    >
-                        {categories.map(cat => (
-                            <Menu.Item key={cat.label} onPress={() => { setCategory(cat); setCategoryMenu(false); }} title={cat.label} titleStyle={{ color: theme.colors.onSurface }} />
-                        ))}
-                    </Menu>
-                    <Menu
-                        visible={paymentMenu}
-                        onDismiss={() => setPaymentMenu(false)}
-                        anchor={
-                            <TouchableOpacity style={[styles.pill, {
-                                backgroundColor: theme.colors.surface, borderWidth: 2, borderColor: theme.colors.primary, paddingRight: 20,
-                            }]} onPress={() => setPaymentMenu(true)}>
-                                <IconButton icon={payment.icon} size={12} iconColor={theme.colors.primary} />
-                                <Text style={{ color: theme.colors.onSurface }}>{payment.label}</Text>
-                            </TouchableOpacity>
-                        }
-                    >
-                        {paymentTypes.map(pay => (
-                            <Menu.Item key={pay.label} onPress={() => { setPayment(pay); setPaymentMenu(false); }} title={pay.label} titleStyle={{ color: theme.colors.onSurface, paddingRight: 20 }} />
-                        ))}
-                    </Menu>
-                    <TouchableOpacity
-                        style={[
-                            styles.dateDisplay,
-                            { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, paddingRight: 15 },
-                        ]}
-                        onPress={() => setShowDatePicker(true)}
-                        activeOpacity={0.8}
-                    >
-                        <IconButton icon="calendar" size={12} iconColor={theme.colors.primary} />
-                        <Text style={{ color: theme.colors.primary, fontFamily: 'SpaceMono', fontSize: 16 }}>
-                            {localDate(date)}
-                        </Text>
-                    </TouchableOpacity>
-                    <Modal
-                        visible={showDatePicker}
-                        transparent
-                        animationType="slide"
-                        onRequestClose={() => setShowDatePicker(false)}
-                    >
-                        <View style={{
-                            flex: 1,
-                            backgroundColor: 'rgba(0,0,0,0.5)',
-                            justifyContent: 'center',
-                            alignItems: 'center'
-                        }}>
-                            <View style={{
-                                backgroundColor: 'rgba(0,0,0,0.5)',
-                                borderRadius: 16,
-                                padding: 16,
-                                width: '90%',
-                                alignItems: 'center'
-                            }}>
-                                <Calendar
-                                    onDayPress={day => {
-                                        setDate(parseDate(day.dateString));
-                                        setShowDatePicker(false);
-                                    }}
-                                    markedDates={{
-                                        [localDate(date)]: { selected: true, selectedColor: theme.colors.primary }
-                                    }}
-                                    theme={{
-                                        backgroundColor: 'rgba(0,0,0,0.5)',
-                                        calendarBackground: 'rgba(0,0,0,1)',
-                                        textSectionTitleColor: '#b6c1cd',
-                                        selectedDayBackgroundColor: theme.colors.primary,
-                                        selectedDayTextColor: 'black',
-                                        todayTextColor: theme.colors.primary,
-                                        dayTextColor: theme.colors.primary,
-                                        textDisabledColor: '#d9e1e8',
-                                        arrowColor: theme.colors.primary,
-                                        monthTextColor: theme.colors.primary,
-                                        indicatorColor: theme.colors.primary,
-                                    }}
-                                />
-                            </View>
-                        </View>
-                    </Modal>
-                </View>
-                <Text style={[styles.amountText, { color: theme.colors.primary }]}>₹{amount || '0.00'}</Text>
-                {/* Themed Date Display and Picker Trigger */}
-
-                <View style={styles.keypadRow}>
-                    {[1, 2, 3].map(n => (
-                        <TouchableOpacity key={n} style={[styles.keypadBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, borderWidth: 2 }]} onPress={() => handleKeypad(n.toString())}>
-                            <RNText style={[styles.keypadText, { color: theme.colors.primary }]}>{n}</RNText>
-                        </TouchableOpacity>
-                    ))}
-                </View>
-                <View style={styles.keypadRow}>
-                    {[4, 5, 6].map(n => (
-                        <TouchableOpacity key={n} style={[styles.keypadBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, borderWidth: 2 }]} onPress={() => handleKeypad(n.toString())}>
-                            <RNText style={[styles.keypadText, { color: theme.colors.primary }]}>{n}</RNText>
-                        </TouchableOpacity>
-                    ))}
-                </View>
-                <View style={styles.keypadRow}>
-                    {[7, 8, 9].map(n => (
-                        <TouchableOpacity key={n} style={[styles.keypadBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, borderWidth: 2 }]} onPress={() => handleKeypad(n.toString())}>
-                            <RNText style={[styles.keypadText, { color: theme.colors.primary }]}>{n}</RNText>
-                        </TouchableOpacity>
-                    ))}
-                </View>
-                <View style={styles.keypadRow}>
-                    <TouchableOpacity style={[styles.keypadBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, borderWidth: 2 }]} onPress={() => setAmount(amount.slice(0, -1))}>
-                        <IconButton icon="backspace" size={20} iconColor={theme.colors.primary} />
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.keypadBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, borderWidth: 2 }]} onPress={() => handleKeypad('0')}>
-                        <RNText style={[styles.keypadText, { color: theme.colors.primary }]}>0</RNText>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.keypadBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.primary, borderWidth: 2 }]} onPress={() => handleKeypad('.')}>
-                        <RNText style={[styles.keypadText, { color: theme.colors.primary }]}>.</RNText>
-                    </TouchableOpacity>
-                </View>
-                <View style={styles.keypadRow}>
-                    <TouchableOpacity style={[styles.keypadBtn, { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary, borderWidth: 2, width: 72 * 3 }]} onPress={handleSubmit} disabled={saving} accessibilityLabel="Save transaction">
-                        <IconButton icon="check" size={20} style={{ margin: 0 }} iconColor={theme.colors.background} />
-                    </TouchableOpacity>
-                </View>
-                <TextInput
-                    style={[styles.commentInput, { backgroundColor: theme.colors.surface, color: theme.colors.onSurface }]}
-                    placeholder="Add comment..."
-                    placeholderTextColor={theme.colors.outline}
-                    value={comment}
-                    onChangeText={setComment}
-                    multiline
-                    numberOfLines={2}
-                />
-                {error ? <Text style={{ color: theme.colors.error, marginTop: 8 }}>{error}</Text> : null}
-                <Button mode="text" onPress={onClose} style={{ marginTop: 12 }} labelStyle={{ color: theme.colors.primary }}>Cancel</Button>
-            </ScrollView>
-        </SafeAreaView>
-    );
-}
-
-const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: '#fff',
-    },
-    container: {
-        flexGrow: 1,
-        backgroundColor: '#fff',
-        padding: 16,
-        justifyContent: 'flex-start',
-        alignItems: 'center',
-        paddingBottom: 100,
-    },
-    pillsRow: {
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 24,
-        gap: 5,
-        flexWrap: 'wrap',
-    },
-    pill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        borderRadius: 0,
-        paddingRight: 5,
-    },
-    amountText: {
-        fontSize: 40,
-        fontWeight: 'bold',
-        marginVertical: 16,
-        textAlign: 'center',
-    },
-    keypadRow: {
-        flexDirection: 'row',
-        justifyContent: 'center',
-        marginVertical: 2,
-    },
-    keypadBtn: {
-        width: 64,
-        height: 64,
-        borderRadius: 12,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginHorizontal: 6,
-        marginVertical: 4,
-    },
-    keypadText: {
-        fontSize: 24,
-        fontWeight: '500',
-    },
-    dateDisplay: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        borderRadius: 0,
-        borderWidth: 2,
-        paddingHorizontal: 0,
-        paddingVertical: 0,
-        marginVertical: 0,
-        marginBottom: 0,
-        alignSelf: 'stretch',
-        justifyContent: 'center',
-        gap: 8,
-    },
-    commentInput: {
-        fontSize: 16,
-        color: '#333',
-        width: '100%',
-        minHeight: 48,
-        backgroundColor: '#f3f3f3',
-        borderRadius: 12,
-        marginTop: 16,
-        padding: 8,
-    },
-}); 
+const s=StyleSheet.create({
+  body:{padding:18,paddingTop:10,paddingBottom:16,gap:11},
+  header:{flexDirection:'row',alignItems:'center',gap:12,marginBottom:3},
+  circle:{height:44,width:44,borderRadius:16,borderWidth:1,alignItems:'center',justifyContent:'center'},
+  segment:{flexDirection:'row',borderRadius:18,padding:4,gap:4},
+  segmentItem:{flex:1,flexDirection:'row',paddingVertical:10,gap:6,alignItems:'center',justifyContent:'center',borderRadius:14},
+  amountCard:{padding:16,borderRadius:24,alignItems:'center',overflow:'hidden'},
+  orb:{position:'absolute',right:-60,top:-75,width:206,height:206,borderWidth:26,borderColor:'#FFFFFF10',borderRadius:103},
+  fields:{flexDirection:'row',gap:10},
+  field:{minHeight:54,padding:11,borderRadius:16,borderWidth:1,flexDirection:'row',alignItems:'center',gap:7},
+  note:{flexDirection:'row',alignItems:'center',gap:9,paddingHorizontal:12,borderWidth:1,borderRadius:16,minHeight:46},
+  keypad:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:7},
+  key:{width:'32%',height:45,borderRadius:14,borderWidth:1,alignItems:'center',justifyContent:'center'},
+  save:{height:52,borderRadius:17,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:10},
+  overlay:{flex:1,backgroundColor:'#00000088',justifyContent:'center',padding:22},
+  calendar:{borderRadius:24,padding:16},
+});

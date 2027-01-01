@@ -40,14 +40,18 @@ export default function EditExpenseScreen() {
     if (!expense) return <View><Text>Transaction not found.</Text><Button onPress={handleClose}>Back</Button></View>;
 
     return (
-        <View style={{flex:1}}>
-        <Button textColor="#c62828" onPress={() => Alert.alert('Delete transaction?', 'This cannot be undone.', [{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{try{await deleteExpense(expense.id!);globalEventEmitter.emit('expenseAdded');handleClose();}catch{Alert.alert('Unable to delete');}}}])}>Delete transaction</Button>
         <CustomAddExpense
             visible={true}
             onClose={handleClose}
             onSubmit={handleSubmit}
             initialValues={expense}
+            onDelete={() => Alert.alert('Delete transaction?', 'This cannot be undone.', [
+                {text:'Cancel', style:'cancel'},
+                {text:'Delete', style:'destructive', onPress:async()=>{
+                    try{await deleteExpense(expense.id!);globalEventEmitter.emit('expenseAdded');handleClose();}
+                    catch{Alert.alert('Unable to delete');}
+                }},
+            ])}
         />
-        </View>
     );
-} 
+}

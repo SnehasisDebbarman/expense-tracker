@@ -88,6 +88,12 @@ jobs:
                   pass
               raise AssertionError(f"Not visible: {value}")
           
+          def capture(name):
+              import os
+              os.makedirs("/tmp/expense-ui", exist_ok=True)
+              with open("/tmp/expense-ui/"+name+".png","wb") as output:
+                  subprocess.run(["adb","exec-out","screencap","-p"],stdout=output,check=True)
+
           def tap(value, exact=True):
               x1, y1, x2, y2 = find(value, exact)
               shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
@@ -107,25 +113,46 @@ jobs:
               shell("settings", "put", "global", "animator_duration_scale", "0")
               launch()
               find("No expenses this month.", exact=False, timeout=70)
+              capture("01-empty-overview")
               print("PASS: standalone cold launch without Metro")
-              tap("Add", exact=False)
+              tap("Add transaction")
               tap("4"); tap("2")
+              capture("02-add-transaction")
               tap("Save transaction", exact=False)
-              find("₹42.00", exact=False)
+              find("Edit transaction ₹42.00")
               print("PASS: saved synthetic expense")
-              tap("₹42.00", exact=False)
+              tap("Edit transaction ₹42.00")
               tap("7")
               tap("Save transaction", exact=False)
-              find("₹427.00", exact=False)
+              find("Edit transaction ₹427.00")
               launch()
-              find("₹427.00", exact=False, timeout=60)
+              find("Edit transaction ₹427.00", timeout=60)
+              capture("03-overview")
               print("PASS: edit and persistence after force-stop/relaunch")
-              tap("Misc", exact=False)
+              tap("Settings", exact=False)
+              capture("04-settings")
+              tap("Dark")
+              tap("Overview", exact=False)
+              find("Edit transaction ₹427.00")
+              capture("05-dark-overview")
+              tap("Settings", exact=False)
               tap("Export to CSV", exact=False)
               find("expenses.csv", exact=False, timeout=25)
               shell("input", "keyevent", "4")
               find("Export ready.", exact=False, timeout=30)
               print("PASS: CSV share chooser opened and returned")
+              # Additional synthetic entries demonstrate the redesigned analytics.
+              tap("Light")
+              tap("Overview", exact=False)
+              for category, digits in [("Food", "680"), ("Travel", "1200")]:
+                  tap("Add transaction")
+                  tap("CATEGORY: Shopping")
+                  tap(category)
+                  for digit in digits:
+                      tap(digit)
+                  tap("Save transaction")
+                  find("Edit transaction ₹"+format(int(digits),",.2f"))
+              capture("06-multi-category-overview")
           except Exception:
               print(adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "ReactNativeJS:E", "*:S"))
               raise
@@ -149,3 +176,9 @@ jobs:
           name: expense-tracker-standalone-preview
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redesigned-ui-screenshots
+          path: /tmp/expense-ui/*.png
+          if-no-files-found: warn
