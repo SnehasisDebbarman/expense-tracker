@@ -3,17 +3,20 @@ import {ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, 
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Text} from 'react-native-paper';
 import {MaterialCommunityIcons as Icon} from '@expo/vector-icons';
-import {useRouter} from 'expo-router';
+import {useFocusEffect,useRouter} from 'expo-router';
 import {requireOptionalNativeModule} from 'expo';
 import {addExpense, listExpenses, type Expense} from '@/src/db/expenses';
 import {globalEventEmitter} from '@/src/utils/EventEmitter';
 import {analyzeScan, possibleDuplicate, type ScanSource, type Suggestion} from '@/src/utils/smartScan';
 import {categoryStyle, money, useDesign} from '@/src/ui/design';
 import CustomAddExpense from '@/src/components/CustomAddExpense';
+import {autoSmsStatus,type AutoSmsStatus} from '@/src/utils/autoSms';
 
 const native = Platform.OS==='android'?requireOptionalNativeModule<{scan(camera:boolean):Promise<string|null>}>('ExpenseSmartScan'):null;
 export default function SmartScanScreen(){
   const p=useDesign(),router=useRouter();
+  const [sms,setSms]=useState<AutoSmsStatus|null>(null);
+  useFocusEffect(React.useCallback(()=>{let alive=true;autoSmsStatus().then(v=>{if(alive)setSms(v);}).catch(()=>{});return ()=>{alive=false;};},[]));
   const [history,setHistory]=useState<Expense[]>([]);
   const [source,setSource]=useState<ScanSource>('message'),[raw,setRaw]=useState(''),[busy,setBusy]=useState(false);
   const [results,setResults]=useState<Suggestion[]>([]),[selected,setSelected]=useState<number|null>(null);
@@ -61,7 +64,8 @@ export default function SmartScanScreen(){
         <View style={[s.heroIcon,{backgroundColor:'#FFFFFF15'}]}><Icon name="line-scan" color={p.accent} size={30}/></View>
         <Text style={{fontSize:22,fontWeight:'800',color:p.heroText,marginTop:12}}>Less typing. More clarity.</Text>
         <Text style={{color:'#D1E0D7',fontSize:13,marginTop:5}}>Capture spending from a receipt or bank alert. Review every suggestion before it becomes a transaction.</Text>
-        <View style={[s.row,{marginTop:14,gap:6}]}><Icon name="lock-outline" size={15} color={p.accent}/><Text style={{color:p.accent,fontWeight:'700',fontSize:11}}>ON-DEVICE OCR · NO INBOX ACCESS</Text></View>
+        <View style={[s.row,{marginTop:14,gap:6}]}><Icon name="lock-outline" size={15} color={p.accent}/><Text style={{color:p.accent,fontWeight:'700',fontSize:11}}>ON-DEVICE OCR · PRIVATE BY DESIGN</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Automatic SMS" onPress={()=>router.push('/auto-sms')} style={{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:'#FFFFFF15',borderRadius:14,padding:11,marginTop:13}}><Icon name="message-text-outline" size={19} color={p.accent}/><Text style={{color:p.heroText,fontWeight:'800',fontSize:12,flex:1}}>Automatic SMS</Text><Text style={{color:p.accent,fontSize:11,fontWeight:'700'}}>{sms?.enabled?(sms.pendingCount?sms.pendingCount+' pending':'Active'):'Opt in'}</Text><Icon name="chevron-right" color={p.accent} size={18}/></Pressable>
       </View>
       {action('Scan receipt','camera-outline','Photograph a paper bill',()=>scan(true),!native)}
       {action('Choose photo','image-outline','Receipt, payment or SMS screenshot',()=>scan(false),!native)}

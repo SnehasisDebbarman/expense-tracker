@@ -20,6 +20,12 @@ Smart Scan uses bundled ML Kit Latin OCR for receipt photos and screenshots (no 
 
 Budget & Insights adds a persistent monthly spending limit, month-to-date comparison with the same days of the previous month, top spending category and approximate recurring expense suggestions.
 
+## Optional automatic SMS (standalone Android preview only)
+
+The preview can opt in to the Android restricted RECEIVE_SMS permission for **new** messages, not READ_SMS or SEND_SMS. A system-protected receiver extracts only completed INR debit/credit candidates from likely service senders, rejects OTP/pending/failed/personal-number alerts, and stores only sanitized candidate fields plus a local deduplication digest. Pending review is capped at 100 and normally expires after 30 days. It warns of possible duplicates and saves approved records idempotently; disabling clears unsaved candidates. Manual text/OCR remains available even if permission is blocked. Delivery is subject to Android installer allowlisting, OS settings, and force-stop behavior. No network-based inference or access to historical SMS.
+
+Default app.json intentionally blocks RECEIVE_SMS for any production build; the CI-isolated .preview package alone enables it for testing. Google Play may approve SMS-based money management exceptions case-by-case. Before any production build enabling SMS, recover the original console, complete the required permissions declaration and truthful Data Safety/Privacy disclosures, obtain Play approval, verify actual device permission and update app.json explicitly. Do not submit the preview or bypass installer restrictions.
+
 ## Release checklist (not yet published)
 
 - SDK 56 targets Android API 36; generate native code and confirm the manifest and 16KB native-library alignment on a built AAB. Run an actual Android upgrade test from the old APK with representative legacy records before rollout.

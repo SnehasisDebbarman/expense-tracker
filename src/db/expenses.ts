@@ -5,12 +5,14 @@ export type Expense = { id?: number; date: string; category: string; amount: num
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 async function initialize() {
   const db = await SQLite.openDatabaseAsync('expenses.db');
-  await db.execAsync(`CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, category TEXT, amount REAL, notes TEXT, payment TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'expense');
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, category TEXT, amount REAL, notes TEXT, payment TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'expense', sms_source_id TEXT);
     CREATE TABLE IF NOT EXISTS legacy_import (legacy_id INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(expenses)');
   if (!columns.some(c => c.name === 'payment')) await db.execAsync("ALTER TABLE expenses ADD COLUMN payment TEXT NOT NULL DEFAULT ''");
   if (!columns.some(c => c.name === 'kind')) await db.execAsync("ALTER TABLE expenses ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'");
+  if (!columns.some(c => c.name === 'sms_source_id')) await db.execAsync("ALTER TABLE expenses ADD COLUMN sms_source_id TEXT");
+  await db.execAsync('CREATE UNIQUE INDEX IF NOT EXISTS expenses_sms_source ON expenses(sms_source_id) WHERE sms_source_id IS NOT NULL');
   const legacy = await SQLite.openDatabaseAsync('db.db');
   try {
     const table = await legacy.getFirstAsync("SELECT name FROM sqlite_master WHERE type='table' AND name='items'");
@@ -41,6 +43,12 @@ export async function addExpense(expense: Expense, callback?: () => void) {
   const db = await getDB();
   await db.runAsync('INSERT INTO expenses (date,category,amount,notes,payment,kind) VALUES (?,?,?,?,?,?)', [expense.date,expense.category,expense.amount,expense.notes,expense.payment ?? '',expense.kind ?? 'expense']);
   callback?.();
+}
+// Single atomic insert prevents the same accepted suggestion from creating two records.
+export async function addSmsExpense(expense: Expense, sourceId: string): Promise<boolean> {
+  if(!sourceId || sourceId.length>100)throw new Error('Invalid SMS source');
+  const result=await (await getDB()).runAsync('INSERT OR IGNORE INTO expenses (date,category,amount,notes,payment,kind,sms_source_id) VALUES (?,?,?,?,?,?,?)',[expense.date,expense.category,expense.amount,expense.notes,expense.payment??'',expense.kind??'expense',sourceId]);
+  return result.changes>0;
 }
 export async function listExpenses() { return (await getDB()).getAllAsync<Expense>('SELECT * FROM expenses ORDER BY date DESC, id DESC'); }
 export async function getAllExpenses(callback: (expenses: Expense[]) => void) { callback(await listExpenses()); }

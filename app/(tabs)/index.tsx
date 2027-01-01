@@ -5,9 +5,10 @@ import { categoryStyle, money, useDesign } from '@/src/ui/design';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as React from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { AppState,FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Menu, Text } from 'react-native-paper';
+import {autoSmsStatus} from '@/src/utils/autoSms';
 import Svg, {Circle} from 'react-native-svg';
 
 const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -16,6 +17,13 @@ const circumference = 2 * Math.PI * radius;
 
 export default function DashboardScreen() {
   const router = useRouter(), p = useDesign();
+  const [smsCount,setSmsCount]=React.useState(0);
+  useFocusEffect(React.useCallback(()=>{
+    let active=true;const refresh=()=>autoSmsStatus().then(s=>{if(active)setSmsCount(s.enabled?s.pendingCount:0);}).catch(()=>{});
+    void refresh();const timer=setInterval(()=>{if(AppState.currentState==='active')void refresh();},5000);
+    const listener=AppState.addEventListener('change',v=>{if(v==='active')void refresh();});
+    return ()=>{active=false;clearInterval(timer);listener.remove();};
+  },[]));
   const [expenses,setExpenses] = React.useState<Expense[]>([]);
   const [loading,setLoading] = React.useState(true);
   const [mode,setMode] = React.useState<'expense'|'income'>('expense');
@@ -68,6 +76,7 @@ export default function DashboardScreen() {
             <Pressable accessibilityRole="button" accessibilityLabel="Smart scan" onPress={()=>router.push('/smart-scan')} style={{flex:1,flexDirection:'row',gap:7,alignItems:'center',justifyContent:'center',backgroundColor:p.surface,borderRadius:15,borderWidth:1,borderColor:p.line,paddingVertical:11}}><Icon name="line-scan" size={20} color={p.primary}/><Text style={{color:p.primary,fontWeight:'800',fontSize:12}}>Smart scan</Text></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Spending insights" onPress={()=>router.push('/insights')} style={{flex:1,flexDirection:'row',gap:7,alignItems:'center',justifyContent:'center',backgroundColor:p.surface,borderRadius:15,borderWidth:1,borderColor:p.line,paddingVertical:11}}><Icon name="chart-timeline-variant" size={20} color={p.primary}/><Text style={{color:p.primary,fontWeight:'800',fontSize:12}}>Budget & insights</Text></Pressable>
           </View>
+          {smsCount>0?<Pressable accessibilityRole="button" accessibilityLabel="Review pending bank alerts" onPress={()=>router.push('/auto-sms')} style={{flexDirection:'row',alignItems:'center',gap:8,borderRadius:16,padding:11,backgroundColor:p.soft,marginBottom:7}}><Icon name="message-text-outline" color={p.primary} size={23}/><Text style={{flex:1,color:p.ink,fontWeight:'800',fontSize:13}}>{smsCount} bank {smsCount===1?'alert':'alerts'} to review</Text><Icon name="chevron-right" color={p.primary} size={18}/></Pressable>:null}
           <View style={[s.segment,{backgroundColor:p.soft}]}>
             {(['expense','income'] as const).map(v=><Pressable key={v} accessibilityRole="button" accessibilityState={{selected:v===mode}} onPress={()=>setMode(v)} style={[s.segmentItem,v===mode&&{backgroundColor:p.surface}]}><Icon name={v==='expense'?'arrow-top-right':'arrow-bottom-left'} size={16} color={v===mode?p.primary:p.muted}/><Text style={{color:v===mode?p.ink:p.muted,fontWeight:'700',fontSize:13}}>{v==='expense'?'Expenses':'Income'}</Text></Pressable>)}
           </View>

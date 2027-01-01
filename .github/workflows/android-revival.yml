@@ -32,14 +32,17 @@ jobs:
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Use isolated preview identity for this CI build only
         run: |
-          node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p));c.expo.name="Expense Tracker Preview";c.expo.android.package="com.snehasis.debbarman.expensetracker.preview";c.expo.scheme="expensetracker-preview";delete c.expo.extra?.eas;fs.writeFileSync(p,JSON.stringify(c,null,2));'
+          node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p));c.expo.name="Expense Tracker Preview";c.expo.version="1.1.1";c.expo.android.versionCode=9;c.expo.android.package="com.snehasis.debbarman.expensetracker.preview";c.expo.scheme="expensetracker-preview";if(!c.expo.android.blockedPermissions.includes("android.permission.RECEIVE_SMS"))throw new Error("Production RECEIVE_SMS must stay blocked pending Play approval");c.expo.android.blockedPermissions=c.expo.android.blockedPermissions.filter(x=>x!=="android.permission.RECEIVE_SMS");c.expo.android.permissions=[...(c.expo.android.permissions||[]),"android.permission.RECEIVE_SMS"];delete c.expo.extra?.eas;fs.writeFileSync(p,JSON.stringify(c,null,2));'
       - name: Verify local OCR module autolinking
-        run: npx expo-modules-autolinking resolve --platform android | grep -F "expo.modules.smartscan.SmartScanModule"
+        run: |
+          npx expo-modules-autolinking resolve --platform android > /tmp/expo-modules.txt
+          grep -F "expo.modules.smartscan.SmartScanModule" /tmp/expo-modules.txt
+          grep -F "expo.modules.smartscan.AutoSmsModule" /tmp/expo-modules.txt
       - run: npx expo prebuild --platform android --no-install
         env:
           EXPO_NO_TELEMETRY: '1'
       - name: Build standalone preview with generated test signing
-        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+        run: ./gradlew :app:assembleRelease :expense-smart-scan:testReleaseUnitTest --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
         working-directory: android
       - name: Verify APK identity, bundle and signing
         run: |
@@ -48,7 +51,9 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > /tmp/apk-badging.txt
           grep -F "package: name='com.snehasis.debbarman.expensetracker.preview'" /tmp/apk-badging.txt
-          if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | grep -E "android.permission.(READ_SMS|RECEIVE_SMS|SEND_SMS)"; then exit 1; fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" > /tmp/apk-permissions.txt
+          grep -F "android.permission.RECEIVE_SMS" /tmp/apk-permissions.txt
+          if grep -E "android.permission.(READ_SMS|SEND_SMS|WRITE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH)" /tmp/apk-permissions.txt; then exit 1; fi
           grep -F "application-label:'Expense Tracker Preview'" /tmp/apk-badging.txt
           sha256sum "$APK"
       - name: Prepare standalone UI smoke test
@@ -213,6 +218,52 @@ jobs:
               tap("Spending insights")
               find("40000")
               print("PASS: monthly budget survives restart")
+              tap("Close insights")
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              tap("Smart scan")
+              tap("Automatic SMS")
+              find("No pending alerts")
+              capture("11-automatic-sms-off")
+              assert "OK" in adb("emu","sms","send","567890","INR 111.00 debited to Zomato via UPI")
+              time.sleep(2)
+              tap("Enable automatic detection")
+              tap("Allow",exact=True)
+              find("Automatic detection enabled",exact=False)
+              capture("12-automatic-sms-enabled")
+              # Send real emulated incoming SMS while the app is backgrounded.
+              shell("input","keyevent","3")
+              for sender,message in [("567890","INR 321.45 debited to Swiggy via UPI"),("567890","INR 321.45 debited to Swiggy via UPI"),("567890","INR 654.32 credited to your account"),("567890","OTP 123456 for INR 999.00 payment"),("9876543210","INR 888.00 paid to Cafe")]:
+                  assert "OK" in adb("emu","sms","send",sender,message)
+                  time.sleep(2)
+              time.sleep(5)
+              launch()
+              find("Review pending bank alerts",timeout=40)
+              capture("13-automatic-sms-overview")
+              tap("Review pending bank alerts")
+              scroll_find("2 pending alerts")
+              # Scroll so pending cards, not just the title, are visible.
+              shell("input","swipe","500","1800","500","850","400")
+              capture("14-automatic-sms-pending")
+              tap("Review SMS ₹321.45")
+              find("Review transaction",exact=False)
+              capture("15-automatic-sms-review")
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.",exact=False)
+              scroll_find("1 pending alerts")
+              tap("Review SMS ₹654.32")
+              find("Review transaction",exact=False)
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.",exact=False)
+              scroll_find("No pending alerts")
+              print("PASS: actual background SMS delivery, credit and debit review, duplicate/OTP/personal sender rejection, local save")
+              shell("input","swipe","500","650","500","1900","300")
+              tap("Turn off automatic detection")
+              tap("Turn off")
+              find("Automatic detection off",exact=False)
+              assert "OK" in adb("emu","sms","send","567890","INR 222.00 debited to Amazon via UPI")
+              time.sleep(5)
+              scroll_find("No pending alerts")
+              print("PASS: disabled auto SMS ignores new alerts")
           except Exception:
               print(adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "ReactNativeJS:E", "*:S"))
               raise

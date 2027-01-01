@@ -39,6 +39,10 @@ test('upgrade migrates legacy and existing rows once, preserves originals, and s
   assert.equal((await db.getExpenseById(income.id!))?.amount,999);
   await db.deleteExpense(income.id!);
   assert.equal((await db.listExpenses()).length,2);
+  const sample={date:'2026-12-03',category:'Food',amount:321.45,notes:'Synthetic alert',kind:'expense' as const,payment:'UPI'};
+  assert.equal(await db.addSmsExpense(sample,'sample-queue-id'),true);
+  assert.equal(await db.addSmsExpense(sample,'sample-queue-id'),false);
+  assert.equal((await db.listExpenses()).length,3);
   await db.deleteAllExpenses();
   assert.equal((await db.listExpenses()).length,0);
   assert.equal((await old.getAllAsync('SELECT * FROM items')).length,0);
