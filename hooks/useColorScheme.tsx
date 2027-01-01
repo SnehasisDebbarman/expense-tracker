@@ -13,7 +13,7 @@ interface ColorSchemeContextProps {
 const ColorSchemeContext = createContext<ColorSchemeContextProps | undefined>(undefined);
 
 export function ColorSchemeProvider({ children }: { children: ReactNode }) {
-    const systemColorScheme = useSystemColorScheme() ?? 'light';
+    const systemColorScheme = useSystemColorScheme() === 'dark' ? 'dark' : 'light';
     const [mode, setMode] = useState<ColorScheme>('system');
 
     const colorScheme = mode === 'system' ? systemColorScheme : mode;
@@ -27,10 +27,8 @@ export function ColorSchemeProvider({ children }: { children: ReactNode }) {
 
 export function useColorScheme() {
     const ctx = useContext(ColorSchemeContext);
-    if (!ctx) {
-        // fallback to system if not wrapped in provider
-        return useSystemColorScheme() ?? 'light';
-    }
+    const fallback = useSystemColorScheme() === 'dark' ? 'dark' : 'light';
+    if (!ctx) return fallback;
     return ctx.colorScheme;
 }
 

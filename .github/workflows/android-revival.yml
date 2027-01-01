@@ -1,0 +1,305 @@
+name: Android revival checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx expo export --platform android --output-dir /tmp/expense-tracker-export
+        env:
+          EXPO_NO_TELEMETRY: '1'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Use isolated preview identity for this CI build only
+        run: |
+          node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p));c.expo.name="Expense Tracker Preview";c.expo.version="1.1.1";c.expo.android.versionCode=9;c.expo.android.package="com.snehasis.debbarman.expensetracker.preview";c.expo.scheme="expensetracker-preview";if(!c.expo.android.blockedPermissions.includes("android.permission.RECEIVE_SMS"))throw new Error("Production RECEIVE_SMS must stay blocked pending Play approval");c.expo.android.blockedPermissions=c.expo.android.blockedPermissions.filter(x=>x!=="android.permission.RECEIVE_SMS");c.expo.android.permissions=[...(c.expo.android.permissions||[]),"android.permission.RECEIVE_SMS"];delete c.expo.extra?.eas;fs.writeFileSync(p,JSON.stringify(c,null,2));'
+      - name: Verify local OCR module autolinking
+        run: |
+          npx expo-modules-autolinking resolve --platform android > /tmp/expo-modules.txt
+          grep -F "expo.modules.smartscan.SmartScanModule" /tmp/expo-modules.txt
+          grep -F "expo.modules.smartscan.AutoSmsModule" /tmp/expo-modules.txt
+      - run: npx expo prebuild --platform android --no-install
+        env:
+          EXPO_NO_TELEMETRY: '1'
+      - name: Build standalone preview with generated test signing
+        run: ./gradlew :app:assembleRelease :expense-smart-scan:testReleaseUnitTest --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+        working-directory: android
+      - name: Verify APK identity, bundle and signing
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          unzip -Z1 "$APK" | grep -Fx 'assets/index.android.bundle'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > /tmp/apk-badging.txt
+          grep -F "package: name='com.snehasis.debbarman.expensetracker.preview'" /tmp/apk-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" > /tmp/apk-permissions.txt
+          grep -F "android.permission.RECEIVE_SMS" /tmp/apk-permissions.txt
+          if grep -E "android.permission.(READ_SMS|SEND_SMS|WRITE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH)" /tmp/apk-permissions.txt; then exit 1; fi
+          grep -F "application-label:'Expense Tracker Preview'" /tmp/apk-badging.txt
+          sha256sum "$APK"
+      - name: Prepare standalone UI smoke test
+        run: |
+          cat > /tmp/expense-preview-smoke.py <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          
+          PACKAGE = "com.snehasis.debbarman.expensetracker.preview"
+          APK = "android/app/build/outputs/apk/release/app-release.apk"
+          
+          def adb(*args):
+              return subprocess.check_output(["adb", *args], text=True).strip()
+          
+          def shell(*args):
+              return adb("shell", *args)
+          
+          def nodes():
+              shell("uiautomator", "dump", "/sdcard/window.xml")
+              return list(ET.fromstring(shell("cat", "/sdcard/window.xml")).iter("node"))
+          
+          def label(node):
+              return (node.get("text", ""), node.get("content-desc", ""))
+          
+          def find(value, exact=True, timeout=30):
+              end = time.monotonic() + timeout
+              while time.monotonic() < end:
+                  try:
+                      snapshot = nodes()
+                      for n in snapshot:
+                          if any((a == value if exact else value in a) for a in label(n)):
+                              bounds = list(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+                              if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                                  return bounds
+                  except (subprocess.CalledProcessError, ET.ParseError):
+                      pass
+                  time.sleep(1)
+              try:
+                  print("Visible labels:", [label(n) for n in nodes() if any(label(n))])
+              except Exception:
+                  pass
+              raise AssertionError(f"Not visible: {value}")
+          
+          def capture(name):
+              import os
+              os.makedirs("/tmp/expense-ui", exist_ok=True)
+              with open("/tmp/expense-ui/"+name+".png","wb") as output:
+                  subprocess.run(["adb","exec-out","screencap","-p"],stdout=output,check=True)
+
+          def scroll_find(value, exact=True):
+              try:
+                  return find(value, exact, timeout=5)
+              except AssertionError:
+                  # Result cards can be below the fold; modal close controls can be above it.
+                  # Search in both directions instead of only swiping toward the bottom.
+                  movements = [(1800,650),(1800,650),(650,1900),(650,1900),(650,1900)]
+                  if "Close" in value or "Turn off automatic detection" in value:
+                      movements = [(650,1900),(650,1900),(1800,650),(1800,650)]
+                  for start,end in movements:
+                      shell("input","swipe","500",str(start),"500",str(end),"350")
+                      try:
+                          return find(value,exact,timeout=4)
+                      except AssertionError:
+                          continue
+                  return find(value,exact,timeout=20)
+
+          def tap(value, exact=True):
+              x1, y1, x2, y2 = scroll_find(value, exact)
+              shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+              time.sleep(0.3)
+          
+          def launch():
+              shell("am", "force-stop", PACKAGE)
+              shell("monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+          
+          try:
+              assert "Success" in adb("install", APK)
+              adb("reverse", "--remove-all")
+              shell("svc", "wifi", "disable")
+              shell("svc", "data", "disable")
+              shell("settings", "put", "global", "window_animation_scale", "0")
+              shell("settings", "put", "global", "transition_animation_scale", "0")
+              shell("settings", "put", "global", "animator_duration_scale", "0")
+              launch()
+              find("Overview", exact=True, timeout=70)
+              capture("01-empty-overview")
+              print("PASS: standalone cold launch without Metro")
+              tap("Add transaction")
+              tap("4"); tap("2")
+              capture("02-add-transaction")
+              tap("Save transaction", exact=False)
+              scroll_find("Edit transaction ₹42.00")
+              print("PASS: saved synthetic expense")
+              tap("Edit transaction ₹42.00")
+              tap("7")
+              tap("Save transaction", exact=False)
+              scroll_find("Edit transaction ₹427.00")
+              launch()
+              scroll_find("Edit transaction ₹427.00")
+              capture("03-overview")
+              print("PASS: edit and persistence after force-stop/relaunch")
+              tap("Settings", exact=False)
+              capture("04-settings")
+              tap("Dark")
+              tap("Overview", exact=False)
+              scroll_find("Edit transaction ₹427.00")
+              capture("05-dark-overview")
+              tap("Settings", exact=False)
+              tap("Export to CSV", exact=False)
+              find("expenses.csv", exact=False, timeout=25)
+              shell("input", "keyevent", "4")
+              find("Export ready.", exact=False, timeout=30)
+              print("PASS: CSV share chooser opened and returned")
+              # Additional synthetic entries demonstrate the redesigned analytics.
+              tap("Light")
+              tap("Overview", exact=False)
+              for category, digits in [("Food", "680"), ("Travel", "1200")]:
+                  tap("Add transaction")
+                  tap("CATEGORY: Shopping")
+                  tap(category)
+                  for digit in digits:
+                      tap(digit)
+                  tap("Save transaction")
+                  scroll_find("Edit transaction ₹"+format(int(digits),",.2f"))
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              capture("06-multi-category-overview")
+              tap("Smart scan")
+              scroll_find("Transaction text")
+              capture("07-smart-scan")
+              tap("Transaction text")
+              shell("input", "text", "INR%s789.50%sdebited%sto%sSwiggy%svia%sUPI")
+              shell("input", "keyevent", "4")
+              tap("Detect transactions")
+              scroll_find("Review ₹789.50")
+              capture("08-message-detected")
+              tap("Review ₹789.50")
+              find("Review transaction", exact=False)
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.", exact=False)
+              tap("Close smart scan")
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              tap("Smart scan")
+              # A synthetic receipt is selected by the Android system file picker.
+              import base64, pathlib
+              pathlib.Path("/tmp/smart-receipt.png").write_bytes(base64.b64decode(pathlib.Path("tests/fixtures/smart-receipt.png.b64").read_text()))
+              shell("mkdir", "-p", "/sdcard/Download")
+              adb("push","/tmp/smart-receipt.png","/sdcard/Download/smart-receipt.png")
+              shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/smart-receipt.png")
+              tap("Choose photo")
+              try:
+                  tap("smart-receipt.png", exact=False)
+              except AssertionError:
+                  tap("Show roots", exact=False)
+                  tap("Downloads", exact=False)
+                  tap("smart-receipt.png", exact=False)
+              scroll_find("Review ₹210.00")
+              capture("09-receipt-ocr")
+              tap("Review ₹210.00")
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.",exact=False)
+              print("PASS: image OCR and bank message detection offline; review and save")
+              tap("Close smart scan")
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              tap("Spending insights")
+              tap("Monthly budget")
+              shell("input","text","40000")
+              shell("input","keyevent","4")
+              tap("Save budget")
+              scroll_find("Monthly budget saved.",exact=False)
+              capture("10-insights")
+              tap("Close insights")
+              launch()
+              tap("Spending insights")
+              find("40000")
+              print("PASS: monthly budget survives restart")
+              tap("Close insights")
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              tap("Smart scan")
+              tap("Automatic SMS")
+              scroll_find("No pending alerts")
+              capture("11-automatic-sms-off")
+              assert "OK" in adb("emu","sms","send","567890","INR 111.00 debited to Zomato via UPI")
+              time.sleep(2)
+              tap("Enable automatic detection")
+              tap("Allow",exact=True)
+              scroll_find("Automatic detection enabled",exact=False)
+              capture("12-automatic-sms-enabled")
+              # Send real emulated incoming SMS while the app is backgrounded.
+              shell("input","keyevent","3")
+              for sender,message in [("567890","INR 321.45 debited to Swiggy via UPI"),("567890","INR 321.45 debited to Swiggy via UPI"),("567890","INR 654.32 credited to your account"),("567890","OTP 123456 for INR 999.00 payment"),("9876543210","INR 888.00 paid to Cafe")]:
+                  assert "OK" in adb("emu","sms","send",sender,message)
+                  time.sleep(2)
+              time.sleep(5)
+              launch()
+              find("Review pending bank alerts",timeout=40)
+              capture("13-automatic-sms-overview")
+              tap("Review pending bank alerts")
+              scroll_find("2 pending alerts")
+              # Scroll so pending cards, not just the title, are visible.
+              shell("input","swipe","500","1800","500","850","400")
+              capture("14-automatic-sms-pending")
+              tap("Review SMS ₹321.45")
+              find("Review transaction",exact=False)
+              capture("15-automatic-sms-review")
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.",exact=False)
+              scroll_find("1 pending alerts")
+              tap("Review SMS ₹654.32")
+              find("Review transaction",exact=False)
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.",exact=False)
+              scroll_find("No pending alerts")
+              print("PASS: actual background SMS delivery, credit and debit review, duplicate/OTP/personal sender rejection, local save")
+              shell("input","swipe","500","650","500","1900","300")
+              tap("Turn off automatic detection")
+              tap("TURN OFF")
+              scroll_find("Automatic detection off",exact=False)
+              assert "OK" in adb("emu","sms","send","567890","INR 222.00 debited to Amazon via UPI")
+              time.sleep(5)
+              scroll_find("No pending alerts")
+              print("PASS: disabled auto SMS ignores new alerts")
+          except Exception:
+              print(adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "ReactNativeJS:E", "*:S"))
+              raise
+          PY
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test offline cold launch, editing and CSV
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 /tmp/expense-preview-smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: expense-tracker-standalone-preview
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redesigned-ui-screenshots
+          path: /tmp/expense-ui/*.png
+          if-no-files-found: warn

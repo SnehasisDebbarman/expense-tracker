@@ -1,0 +1,1 @@
+{"platforms":["android"],"android":{"modules":["expo.modules.smartscan.SmartScanModule","expo.modules.smartscan.AutoSmsModule"]}}

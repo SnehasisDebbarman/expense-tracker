@@ -1,55 +1,23 @@
-import { Tabs } from 'expo-router';
-import { Platform, View } from 'react-native';
-
-import { HapticTab } from '@/components/HapticTab';
-import { IconSymbol } from '@/components/ui/IconSymbol';
-import { Colors } from '@/constants/Colors';
-import { useColorScheme } from '@/hooks/useColorScheme';
+import { Tabs, useRouter } from 'expo-router';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Pressable, View } from 'react-native';
+import { useDesign } from '@/src/ui/design';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
-
+  const p = useDesign();
+  const router = useRouter();
   return (
-    <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
-        headerShown: false,
-        tabBarButton: HapticTab,
-        tabBarBackground: () => <View style={{ backgroundColor: Colors[colorScheme ?? 'light'].background, opacity: 1 }} />,
-        tabBarStyle: Platform.select({
-          ios: {
-            // Use a transparent background on iOS to show the blur effect
-            position: 'absolute',
-            backgroundColor: "black",
-            opacity: 1,
-          },
-          default: {
-            backgroundColor: "black",
-            opacity: 1,
-          },
-        }),
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="add-expense"
-        options={{
-          title: 'Add Expense',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="plus.circle.fill" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="export"
-        options={{
-          title: 'Misc',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="gearshape.fill" color={color} />,
-        }}
-      />
+    <Tabs screenOptions={{
+      headerShown:false, tabBarActiveTintColor:p.primary, tabBarInactiveTintColor:p.muted,
+      tabBarStyle:{backgroundColor:p.surface,borderTopColor:p.line,elevation:0,paddingTop:7},
+      tabBarLabelStyle:{fontSize:11,fontWeight:'600'},
+    }}>
+      <Tabs.Screen name="index" options={{title:'Overview',tabBarIcon:({color,focused})=><MaterialCommunityIcons size={24} name={focused?'view-dashboard':'view-dashboard-outline'} color={color}/>}}/>
+      <Tabs.Screen name="add" options={{
+        title:'Add',
+        tabBarButton:({style})=><Pressable accessibilityRole="button" accessibilityLabel="Add transaction" style={[style,{alignItems:'center',justifyContent:'center'}]} onPress={()=>router.push('/add-expense')}><View style={{height:42,width:56,borderRadius:16,backgroundColor:p.primary,alignItems:'center',justifyContent:'center'}}><MaterialCommunityIcons name="plus" color={p.onPrimary} size={28}/></View></Pressable>,
+      }}/>
+      <Tabs.Screen name="export" options={{title:'Settings',tabBarIcon:({color,focused})=><MaterialCommunityIcons size={24} name={focused?'cog':'cog-outline'} color={color}/>}}/>
     </Tabs>
   );
 }
