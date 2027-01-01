@@ -7,7 +7,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,12 +30,122 @@ jobs:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Use isolated preview identity for this CI build only
+        run: |
+          node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p));c.expo.name="Expense Tracker Preview";c.expo.android.package="com.snehasis.debbarman.expensetracker.preview";c.expo.scheme="expensetracker-preview";delete c.expo.extra?.eas;fs.writeFileSync(p,JSON.stringify(c,null,2));'
       - run: npx expo prebuild --platform android --no-install
         env:
           EXPO_NO_TELEMETRY: '1'
-      - run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Build standalone preview with generated test signing
+        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
         working-directory: android
+      - name: Verify APK identity, bundle and signing
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          unzip -Z1 "$APK" | grep -Fx 'assets/index.android.bundle'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > /tmp/apk-badging.txt
+          grep -F "package: name='com.snehasis.debbarman.expensetracker.preview'" /tmp/apk-badging.txt
+          grep -F "application-label:'Expense Tracker Preview'" /tmp/apk-badging.txt
+          sha256sum "$APK"
+      - name: Prepare standalone UI smoke test
+        run: |
+          cat > /tmp/expense-preview-smoke.py <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          
+          PACKAGE = "com.snehasis.debbarman.expensetracker.preview"
+          APK = "android/app/build/outputs/apk/release/app-release.apk"
+          
+          def adb(*args):
+              return subprocess.check_output(["adb", *args], text=True).strip()
+          
+          def shell(*args):
+              return adb("shell", *args)
+          
+          def nodes():
+              shell("uiautomator", "dump", "/sdcard/window.xml")
+              return list(ET.fromstring(shell("cat", "/sdcard/window.xml")).iter("node"))
+          
+          def label(node):
+              return (node.get("text", ""), node.get("content-desc", ""))
+          
+          def find(value, exact=True, timeout=30):
+              end = time.monotonic() + timeout
+              while time.monotonic() < end:
+                  try:
+                      snapshot = nodes()
+                      for n in snapshot:
+                          if any((a == value if exact else value in a) for a in label(n)):
+                              bounds = list(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+                              if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                                  return bounds
+                  except (subprocess.CalledProcessError, ET.ParseError):
+                      pass
+                  time.sleep(1)
+              try:
+                  print("Visible labels:", [label(n) for n in nodes() if any(label(n))])
+              except Exception:
+                  pass
+              raise AssertionError(f"Not visible: {value}")
+          
+          def tap(value, exact=True):
+              x1, y1, x2, y2 = find(value, exact)
+              shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+              time.sleep(0.3)
+          
+          def launch():
+              shell("am", "force-stop", PACKAGE)
+              shell("monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+          
+          try:
+              assert "Success" in adb("install", APK)
+              adb("reverse", "--remove-all")
+              shell("svc", "wifi", "disable")
+              shell("svc", "data", "disable")
+              shell("settings", "put", "global", "window_animation_scale", "0")
+              shell("settings", "put", "global", "transition_animation_scale", "0")
+              shell("settings", "put", "global", "animator_duration_scale", "0")
+              launch()
+              find("No expenses this month.", exact=False, timeout=70)
+              print("PASS: standalone cold launch without Metro")
+              tap("Add", exact=False)
+              tap("4"); tap("2")
+              tap("Save transaction", exact=False)
+              find("₹42.00", exact=False)
+              print("PASS: saved synthetic expense")
+              tap("₹42.00", exact=False)
+              tap("7")
+              tap("Save transaction", exact=False)
+              find("₹427.00", exact=False)
+              launch()
+              find("₹427.00", exact=False, timeout=60)
+              print("PASS: edit and persistence after force-stop/relaunch")
+              tap("Misc", exact=False)
+              tap("Export to CSV", exact=False)
+              find("expenses.csv", exact=False, timeout=25)
+              shell("input", "keyevent", "4")
+              find("Export ready.", exact=False, timeout=30)
+              print("PASS: CSV share chooser opened and returned")
+          except Exception:
+              print(adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "ReactNativeJS:E", "*:S"))
+              raise
+          PY
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test offline cold launch, editing and CSV
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 /tmp/expense-preview-smoke.py
       - uses: actions/upload-artifact@v4
         with:
-          name: expense-tracker-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: expense-tracker-standalone-preview
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
