@@ -43,6 +43,21 @@ test('upgrade migrates legacy and existing rows once, preserves originals, and s
   assert.equal(await db.addSmsExpense(sample,'sample-queue-id'),true);
   assert.equal(await db.addSmsExpense(sample,'sample-queue-id'),false);
   assert.equal((await db.listExpenses()).length,3);
+
+  await db.saveGoal({name:'Home project',targetPaise:20000000,savedPaise:0,dueDate:'2027-04-30'});
+  const goal=(await db.listGoals())[0];
+  await db.contributeGoal(goal.id,2500000);assert.equal((await db.listGoals())[0].savedPaise,2500000);
+  await db.saveGoal({...goal,name:'Home fund',savedPaise:2500000});
+  assert.equal((await db.listGoals())[0].name,'Home fund');
+  await db.saveBill({name:'Internet',amountPaise:200000,nextDue:'2027-01-31',anchorDay:31});
+  const bill=(await db.listBills())[0];assert.equal(await db.markBillPaid(bill,'2027-01-31'),true);
+  assert.equal(await db.markBillPaid(bill,'2027-01-31'),false);
+  assert.equal((await db.listBills())[0].nextDue,'2027-02-28');
+  assert.equal(await db.markBillPaid((await db.listBills())[0],'2027-02-28'),true);
+  assert.equal((await db.listBills())[0].nextDue,'2027-03-31');
+  assert.equal((await db.listExpenses()).length,3); // Planning never changes transaction balances.
+  await db.deleteGoal(goal.id);assert.equal((await db.listGoals()).length,0);
+  await db.deleteBill(bill.id);assert.equal((await db.listBills()).length,0);
   await db.deleteAllExpenses();
   assert.equal((await db.listExpenses()).length,0);
   assert.equal((await old.getAllAsync('SELECT * FROM items')).length,0);

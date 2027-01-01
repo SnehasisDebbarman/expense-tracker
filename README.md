@@ -26,6 +26,12 @@ The preview can opt in to the Android restricted RECEIVE_SMS permission for **ne
 
 Default app.json intentionally blocks RECEIVE_SMS for any production build; the CI-isolated .preview package alone enables it for testing. Google Play may approve SMS-based money management exceptions case-by-case. Before any production build enabling SMS, recover the original console, complete the required permissions declaration and truthful Data Safety/Privacy disclosures, obtain Play approval, verify actual device permission and update app.json explicitly. Do not submit the preview or bypass installer restrictions.
 
+## Local financial planning and searchable history
+
+The Plan tab supports savings goals with a target, current savings and deadline, contribution tracking, a remaining balance and a monthly contribution estimate. Monthly bills support an amount, next due date, monthly day anchor, overdue/upcoming badges and manual payment confirmation. End-of-month anchors are preserved through short months; marking a bill paid advances one scheduled occurrence, without sending money or generating another expense. Planning records are separate from the transaction ledger. Delete an individual planning record to remove it.
+
+The History tab searches merchant notes, category, payment method, amount and date, with transaction-type, month and category filters and newest/largest sorting. Matching expense/income totals update with filters. Tap a row to edit the stored transaction using the existing form.
+
 ## Release checklist (not yet published)
 
 - SDK 56 targets Android API 36; generate native code and confirm the manifest and 16KB native-library alignment on a built AAB. Run an actual Android upgrade test from the old APK with representative legacy records before rollout.
