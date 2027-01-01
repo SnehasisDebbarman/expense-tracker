@@ -18,6 +18,8 @@ function AppContent() {
         <Stack screenOptions={{headerShown:false, contentStyle:{backgroundColor:theme.colors.background}}}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(modals)/add-expense" options={{presentation:"modal"}} />
+          <Stack.Screen name="(modals)/insights" options={{presentation:"modal"}} />
+          <Stack.Screen name="(modals)/smart-scan" options={{presentation:"modal"}} />
           <Stack.Screen name="(modals)/edit-expense" options={{presentation:"modal"}} />
           <Stack.Screen name="+not-found" />
         </Stack>

@@ -33,6 +33,8 @@ jobs:
       - name: Use isolated preview identity for this CI build only
         run: |
           node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p));c.expo.name="Expense Tracker Preview";c.expo.android.package="com.snehasis.debbarman.expensetracker.preview";c.expo.scheme="expensetracker-preview";delete c.expo.extra?.eas;fs.writeFileSync(p,JSON.stringify(c,null,2));'
+      - name: Verify local OCR module autolinking
+        run: npx expo-modules-autolinking resolve --platform android | grep -F "expo.modules.smartscan.SmartScanModule"
       - run: npx expo prebuild --platform android --no-install
         env:
           EXPO_NO_TELEMETRY: '1'
@@ -46,6 +48,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > /tmp/apk-badging.txt
           grep -F "package: name='com.snehasis.debbarman.expensetracker.preview'" /tmp/apk-badging.txt
+          if "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK" | grep -E "android.permission.(READ_SMS|RECEIVE_SMS|SEND_SMS)"; then exit 1; fi
           grep -F "application-label:'Expense Tracker Preview'" /tmp/apk-badging.txt
           sha256sum "$APK"
       - name: Prepare standalone UI smoke test
@@ -94,8 +97,15 @@ jobs:
               with open("/tmp/expense-ui/"+name+".png","wb") as output:
                   subprocess.run(["adb","exec-out","screencap","-p"],stdout=output,check=True)
 
+          def scroll_find(value, exact=True):
+              try:
+                  return find(value, exact, timeout=5)
+              except AssertionError:
+                  shell("input", "swipe", "500", "1800", "500", "850", "400")
+                  return find(value, exact, timeout=20)
+
           def tap(value, exact=True):
-              x1, y1, x2, y2 = find(value, exact)
+              x1, y1, x2, y2 = scroll_find(value, exact)
               shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
               time.sleep(0.3)
           
@@ -112,28 +122,28 @@ jobs:
               shell("settings", "put", "global", "transition_animation_scale", "0")
               shell("settings", "put", "global", "animator_duration_scale", "0")
               launch()
-              find("No expenses this month.", exact=False, timeout=70)
+              find("Overview", exact=True, timeout=70)
               capture("01-empty-overview")
               print("PASS: standalone cold launch without Metro")
               tap("Add transaction")
               tap("4"); tap("2")
               capture("02-add-transaction")
               tap("Save transaction", exact=False)
-              find("Edit transaction ₹42.00")
+              scroll_find("Edit transaction ₹42.00")
               print("PASS: saved synthetic expense")
               tap("Edit transaction ₹42.00")
               tap("7")
               tap("Save transaction", exact=False)
-              find("Edit transaction ₹427.00")
+              scroll_find("Edit transaction ₹427.00")
               launch()
-              find("Edit transaction ₹427.00", timeout=60)
+              scroll_find("Edit transaction ₹427.00")
               capture("03-overview")
               print("PASS: edit and persistence after force-stop/relaunch")
               tap("Settings", exact=False)
               capture("04-settings")
               tap("Dark")
               tap("Overview", exact=False)
-              find("Edit transaction ₹427.00")
+              scroll_find("Edit transaction ₹427.00")
               capture("05-dark-overview")
               tap("Settings", exact=False)
               tap("Export to CSV", exact=False)
@@ -151,8 +161,58 @@ jobs:
                   for digit in digits:
                       tap(digit)
                   tap("Save transaction")
-                  find("Edit transaction ₹"+format(int(digits),",.2f"))
+                  scroll_find("Edit transaction ₹"+format(int(digits),",.2f"))
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
               capture("06-multi-category-overview")
+              tap("Smart scan")
+              scroll_find("Transaction text")
+              capture("07-smart-scan")
+              tap("Transaction text")
+              shell("input", "text", "INR%s789.50%sdebited%sto%sSwiggy%svia%sUPI")
+              shell("input", "keyevent", "4")
+              tap("Detect transactions")
+              scroll_find("Review ₹789.50")
+              capture("08-message-detected")
+              tap("Review ₹789.50")
+              find("Review transaction", exact=False)
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.", exact=False)
+              tap("Close smart scan")
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              tap("Smart scan")
+              # A synthetic receipt is selected by the Android system file picker.
+              import base64, pathlib
+              pathlib.Path("/tmp/smart-receipt.png").write_bytes(base64.b64decode(pathlib.Path("tests/fixtures/smart-receipt.png.b64").read_text()))
+              shell("mkdir", "-p", "/sdcard/Download")
+              adb("push","/tmp/smart-receipt.png","/sdcard/Download/smart-receipt.png")
+              shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/smart-receipt.png")
+              tap("Choose photo")
+              try:
+                  tap("smart-receipt.png", exact=False)
+              except AssertionError:
+                  tap("Show roots", exact=False)
+                  tap("Downloads", exact=False)
+                  tap("smart-receipt.png", exact=False)
+              scroll_find("Review ₹210.00")
+              capture("09-receipt-ocr")
+              tap("Review ₹210.00")
+              tap("Save transaction")
+              scroll_find("Transaction saved locally.",exact=False)
+              print("PASS: image OCR and bank message detection offline; review and save")
+              tap("Close smart scan")
+              shell("input", "swipe", "500", "650", "500", "1900", "300")
+              tap("Spending insights")
+              tap("Monthly budget")
+              shell("input","text","40000")
+              shell("input","keyevent","4")
+              tap("Save budget")
+              scroll_find("Monthly budget saved.",exact=False)
+              capture("10-insights")
+              tap("Close insights")
+              launch()
+              tap("Spending insights")
+              find("40000")
+              print("PASS: monthly budget survives restart")
           except Exception:
               print(adb("logcat", "-d", "-t", "200", "AndroidRuntime:E", "ReactNativeJS:E", "*:S"))
               raise

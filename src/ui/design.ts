@@ -16,12 +16,14 @@ export function paperTheme(dark: boolean) {
     secondaryContainer:p.soft, onSecondaryContainer:p.ink, error:p.expense,
   }};
 }
-export const categoryMeta: Record<string, { icon: 'shopping-outline'|'silverware-fork-knife'|'gift-outline'|'receipt-text-outline'|'airplane'|'dots-horizontal'|'wallet-outline'; color:string }> = {
+export const categoryMeta: Record<string, { icon: 'shopping-outline'|'silverware-fork-knife'|'gift-outline'|'receipt-text-outline'|'airplane'|'dots-horizontal'|'wallet-outline'|'cash-multiple'|'medical-bag'; color:string }> = {
   Shopping: {icon:'shopping-outline',color:'#B7C4F2'},
   Food: {icon:'silverware-fork-knife',color:'#F7CEA5'},
   Gifts: {icon:'gift-outline',color:'#E7B8D0'},
   Bills: {icon:'receipt-text-outline',color:'#BEDBBF'},
   Travel: {icon:'airplane',color:'#ADDDE8'},
+  Salary: {icon:'cash-multiple',color:'#C1E8B6'},
+  Health: {icon:'medical-bag',color:'#F2C6C6'},
   Other: {icon:'dots-horizontal',color:'#D6C8ED'},
 };
 export const categoryStyle = (name: string) => categoryMeta[name] ?? {icon:'wallet-outline' as const,color:'#D3DAC9'};

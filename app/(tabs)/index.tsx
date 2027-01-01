@@ -64,6 +64,10 @@ export default function DashboardScreen() {
               <View style={{flex:1,paddingLeft:16}}><View style={s.miniRow}><Icon name="arrow-top-right" color="#FFBDA9" size={16}/><Text style={s.heroLabel}>Expenses</Text></View><Text numberOfLines={1} adjustsFontSizeToFit style={s.heroStat}>{money(spending)}</Text></View>
             </View>
           </View>
+          <View style={{flexDirection:'row',gap:8,marginBottom:8}}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Smart scan" onPress={()=>router.push('/smart-scan')} style={{flex:1,flexDirection:'row',gap:7,alignItems:'center',justifyContent:'center',backgroundColor:p.surface,borderRadius:15,borderWidth:1,borderColor:p.line,paddingVertical:11}}><Icon name="line-scan" size={20} color={p.primary}/><Text style={{color:p.primary,fontWeight:'800',fontSize:12}}>Smart scan</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Spending insights" onPress={()=>router.push('/insights')} style={{flex:1,flexDirection:'row',gap:7,alignItems:'center',justifyContent:'center',backgroundColor:p.surface,borderRadius:15,borderWidth:1,borderColor:p.line,paddingVertical:11}}><Icon name="chart-timeline-variant" size={20} color={p.primary}/><Text style={{color:p.primary,fontWeight:'800',fontSize:12}}>Budget & insights</Text></Pressable>
+          </View>
           <View style={[s.segment,{backgroundColor:p.soft}]}>
             {(['expense','income'] as const).map(v=><Pressable key={v} accessibilityRole="button" accessibilityState={{selected:v===mode}} onPress={()=>setMode(v)} style={[s.segmentItem,v===mode&&{backgroundColor:p.surface}]}><Icon name={v==='expense'?'arrow-top-right':'arrow-bottom-left'} size={16} color={v===mode?p.primary:p.muted}/><Text style={{color:v===mode?p.ink:p.muted,fontWeight:'700',fontSize:13}}>{v==='expense'?'Expenses':'Income'}</Text></Pressable>)}
           </View>

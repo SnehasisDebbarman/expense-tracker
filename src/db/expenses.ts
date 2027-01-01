@@ -6,7 +6,8 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 async function initialize() {
   const db = await SQLite.openDatabaseAsync('expenses.db');
   await db.execAsync(`CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, category TEXT, amount REAL, notes TEXT, payment TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'expense');
-    CREATE TABLE IF NOT EXISTS legacy_import (legacy_id INTEGER PRIMARY KEY);`);
+    CREATE TABLE IF NOT EXISTS legacy_import (legacy_id INTEGER PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(expenses)');
   if (!columns.some(c => c.name === 'payment')) await db.execAsync("ALTER TABLE expenses ADD COLUMN payment TEXT NOT NULL DEFAULT ''");
   if (!columns.some(c => c.name === 'kind')) await db.execAsync("ALTER TABLE expenses ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'");
@@ -57,4 +58,14 @@ export async function deleteAllExpenses() {
     if (await legacy.getFirstAsync("SELECT name FROM sqlite_master WHERE type='table' AND name='items'")) await legacy.runAsync('DELETE FROM items');
     await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM expenses'); await db.runAsync('DELETE FROM legacy_import'); });
   } finally { await legacy.closeAsync(); }
+}
+
+export async function getMonthlyBudget():Promise<number> {
+  const row=await (await getDB()).getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='monthly_budget'");
+  const n=Number(row?.value??0);
+  return Number.isFinite(n)&&n>0?n:0;
+}
+export async function setMonthlyBudget(amount:number) {
+  if(!Number.isFinite(amount)||amount<0||amount>999999999.99)throw new Error('Invalid budget');
+  await (await getDB()).runAsync("INSERT INTO app_settings(key,value) VALUES ('monthly_budget',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(Math.round(amount*100)/100)]);
 }

@@ -14,6 +14,12 @@ npx expo start
 
 The dashboard filters by month, year and transaction type, and summarizes categories. Add/edit transactions, record payment method, delete individual entries with confirmation, or export a CSV. All financial records are stored locally. Releasing a new Android build preserves the historical package identity; older `db.db` records are imported into `expenses.db` with a durable per-record migration marker. Neither database is dropped on startup. Legacy dates/amounts that cannot be interpreted remain in the original database.
 
+## Smart Scan (Android preview)
+
+Smart Scan uses bundled ML Kit Latin OCR for receipt photos and screenshots (no model download or cloud inference), an INR-aware completed-transaction parser for manually pasted SMS, and a small instance-based local category classifier that learns from previously saved merchant notes. Scan suggestions are editable, and matching date, amount and type warn about possible duplicates before saving. No SMS permission or automatic inbox scraping. Camera capture uses a temporary private file; selected source images are not changed. Only reviewed transaction fields are saved. Google ML Kit may collect operational metrics; review the SDK disclosure before release.
+
+Budget & Insights adds a persistent monthly spending limit, month-to-date comparison with the same days of the previous month, top spending category and approximate recurring expense suggestions.
+
 ## Release checklist (not yet published)
 
 - SDK 56 targets Android API 36; generate native code and confirm the manifest and 16KB native-library alignment on a built AAB. Run an actual Android upgrade test from the old APK with representative legacy records before rollout.

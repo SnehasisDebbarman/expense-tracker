@@ -29,6 +29,8 @@ test('upgrade migrates legacy and existing rows once, preserves originals, and s
   assert.equal(rows.find(r=>r.notes==='Bus')?.date,'2023-03-01');
   assert.equal(rows.find(r=>r.notes==='Existing')?.kind,'expense');
   assert.equal((await old.getAllAsync('SELECT * FROM items')).length,2);
+  assert.equal(await db.getMonthlyBudget(),0);
+  await db.setMonthlyBudget(40000); assert.equal(await db.getMonthlyBudget(),40000);
   await db.addExpense({date:'2026-12-03',category:'Salary',amount:1234.56,notes:'Synthetic',kind:'income',payment:'Card'});
   rows = await db.listExpenses();
   const income=rows.find(r=>r.kind==='income')!;
