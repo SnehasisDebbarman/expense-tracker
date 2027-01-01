@@ -71,7 +71,7 @@ export default function DashboardScreen() {
             {[['Today',dayTotal],['This week',weekTotal]].map(([label,value])=><View key={label} style={[s.stat,{backgroundColor:p.surface,borderColor:p.line}]}><Text style={{fontSize:12,color:p.muted}}>{label}</Text><Text style={{fontWeight:'800',fontSize:20,color:p.ink}} numberOfLines={1} adjustsFontSizeToFit>{money(Number(value))}</Text></View>)}
           </View>
           <View style={[s.breakdown,{backgroundColor:p.surface,borderColor:p.line}]}>
-            <View style={s.row}>{sectionTitle('Breakdown')}<Text style={{color:p.muted,fontSize:12}}>{filtered.length} entries</Text></View>
+            <View style={s.row}>{sectionTitle('Breakdown')}<Text style={{color:p.muted,fontSize:12}}>{filtered.length} {filtered.length===1?'entry':'entries'}</Text></View>
             {categories.length>0 ? <View style={[s.row,{alignItems:'center',marginTop:12}]}>
               <View style={s.ring}>
                 <Svg width={116} height={116} viewBox="0 0 116 116">

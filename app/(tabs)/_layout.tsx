@@ -14,7 +14,7 @@ export default function TabLayout() {
     }}>
       <Tabs.Screen name="index" options={{title:'Overview',tabBarIcon:({color,focused})=><MaterialCommunityIcons size={24} name={focused?'view-dashboard':'view-dashboard-outline'} color={color}/>}}/>
       <Tabs.Screen name="add" options={{
-        title:'Add', tabBarIcon:()=> <View style={{height:42,width:54,borderRadius:16,backgroundColor:p.primary,alignItems:'center',justifyContent:'center'}}><MaterialCommunityIcons name="plus" color={p.onPrimary} size={28}/></View>,
+        title:'Add', tabBarShowLabel:false, tabBarIcon:()=> <View style={{height:36,width:54,borderRadius:16,backgroundColor:p.primary,alignItems:'center',justifyContent:'center'}}><MaterialCommunityIcons name="plus" color={p.onPrimary} size={28}/></View>,
         tabBarButton:({children,style})=><Pressable accessibilityRole="button" accessibilityLabel="Add transaction" style={style} onPress={()=>router.push('/add-expense')}>{children}</Pressable>,
       }}/>
       <Tabs.Screen name="export" options={{title:'Settings',tabBarIcon:({color,focused})=><MaterialCommunityIcons size={24} name={focused?'cog':'cog-outline'} color={color}/>}}/>
